@@ -1,0 +1,108 @@
+// Chinese TTS + Synthesized Duolingo-style Web Audio Sound Effects
+
+let cachedVoice: SpeechSynthesisVoice | null = null;
+
+function pickChineseVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return cachedVoice;
+
+  const preferredOrder = [
+    (v: SpeechSynthesisVoice) => v.lang.toLowerCase() === 'zh-cn' && /tingting|xiaoxiao|google|meijia|sinji|yu-shu/i.test(v.name),
+    (v: SpeechSynthesisVoice) => v.lang.toLowerCase() === 'zh-cn',
+    (v: SpeechSynthesisVoice) => v.lang.toLowerCase().startsWith('zh-hans'),
+    (v: SpeechSynthesisVoice) => v.lang.toLowerCase().startsWith('zh')
+  ];
+
+  for (const matcher of preferredOrder) {
+    const found = voices.find(matcher);
+    if (found) {
+      cachedVoice = found;
+      return found;
+    }
+  }
+  return null;
+}
+
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  window.speechSynthesis.onvoiceschanged = () => {
+    pickChineseVoice();
+  };
+}
+
+export function speakChinese(text: string, options?: { slow?: boolean; rate?: number }) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const voice = pickChineseVoice();
+    if (voice) utter.voice = voice;
+    utter.lang = 'zh-CN';
+    utter.rate = options?.rate ?? (options?.slow ? 0.58 : 0.92);
+    utter.pitch = 1.0;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore speech synthesis restrictions
+  }
+}
+
+let audioCtx: AudioContext | null = null;
+
+function getCtx(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (!audioCtx) {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function tone(freq: number, startOffset: number, duration: number, type: OscillatorType = 'sine', gainVal = 0.14) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime + startOffset;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+export function playSFX(kind: 'correct' | 'wrong' | 'complete' | 'click' | 'cheer', enabled = true) {
+  if (!enabled) return;
+  switch (kind) {
+    case 'correct':
+      // Bright Duolingo-style two-note chime
+      tone(587.33, 0, 0.14, 'triangle', 0.15); // D5
+      tone(880.0, 0.09, 0.24, 'triangle', 0.16); // A5
+      break;
+    case 'wrong':
+      // Soft descending thud
+      tone(220, 0, 0.14, 'sawtooth', 0.08);
+      tone(175, 0.1, 0.2, 'sawtooth', 0.08);
+      break;
+    case 'complete':
+      // Celebratory arpeggio fanfare
+      tone(523.25, 0, 0.14, 'triangle', 0.15);     // C5
+      tone(659.25, 0.1, 0.14, 'triangle', 0.15);   // E5
+      tone(783.99, 0.2, 0.16, 'triangle', 0.16);   // G5
+      tone(1046.5, 0.31, 0.38, 'triangle', 0.18);  // C6
+      break;
+    case 'cheer':
+      tone(659.25, 0, 0.1, 'sine', 0.12);
+      tone(987.77, 0.08, 0.18, 'sine', 0.12);
+      break;
+    case 'click':
+      tone(520, 0, 0.04, 'sine', 0.06);
+      break;
+  }
+}

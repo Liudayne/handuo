@@ -1,0 +1,89 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-hanzi {
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+/* Tactile Duolingo-style 3D pressable buttons */
+.btn-duo {
+  @apply font-bold rounded-2xl transition-all duration-100 active:translate-y-[3px] select-none;
+}
+.btn-duo-primary {
+  @apply btn-duo bg-emerald-500 hover:bg-emerald-400 text-white border-b-4 border-emerald-700 active:border-b-0;
+}
+.btn-duo-secondary {
+  @apply btn-duo bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 border-2 border-slate-200 dark:border-slate-700 border-b-4 active:border-b-2;
+}
+.btn-duo-amber {
+  @apply btn-duo bg-amber-400 hover:bg-amber-300 text-amber-950 border-b-4 border-amber-600 active:border-b-0;
+}
+.btn-duo-danger {
+  @apply btn-duo bg-rose-500 hover:bg-rose-400 text-white border-b-4 border-rose-700 active:border-b-0;
+}
+
+/* 3D Flashcard Flip */
+.perspective-1000 {
+  perspective: 1000px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+}
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Mi-zi-ge (Chinese rice grid) background for stroke writing */
+.mizige-grid {
+  background-image:
+    linear-gradient(to right, rgba(239, 68, 68, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(239, 68, 68, 0.18) 1px, transparent 1px),
+    linear-gradient(45deg, transparent 49.5%, rgba(239, 68, 68, 0.13) 49.5%, rgba(239, 68, 68, 0.13) 50.5%, transparent 50.5%),
+    linear-gradient(-45deg, transparent 49.5%, rgba(239, 68, 68, 0.13) 49.5%, rgba(239, 68, 68, 0.13) 50.5%, transparent 50.5%);
+  background-size: 50% 50%, 50% 50%, 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0, center, center;
+}
+
+/* Tone colors (Standard Pleco/Duolingo-inspired color scheme) */
+.tone-1 { color: #ef4444; } /* Red - flat high ā */
+.tone-2 { color: #10b981; } /* Emerald - rising á */
+.tone-3 { color: #3b82f6; } /* Blue - dipping ǎ */
+.tone-4 { color: #a855f7; } /* Purple - falling à */
+.tone-5 { color: #64748b; } /* Neutral slate */
+
+.dark .tone-1 { color: #f87171; }
+.dark .tone-2 { color: #34d399; }
+.dark .tone-3 { color: #60a5fa; }
+.dark .tone-4 { color: #c084fc; }
+.dark .tone-5 { color: #94a3b8; }
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+.animate-shake {
+  animation: shake 0.35s ease-in-out;
+}
+
+@keyframes pop {
+  0% { transform: scale(0.92); opacity: 0; }
+  70% { transform: scale(1.03); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.animate-pop {
+  animation: pop 0.28s ease-out forwards;
+}

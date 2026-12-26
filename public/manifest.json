@@ -1,0 +1,17 @@
+{
+  "name": "HànDuo 汉双 — Học tiếng Trung 0 → HSK 6",
+  "short_name": "HànDuo",
+  "description": "App học tiếng Trung kiểu Duolingo cho 2 người học chung: Pinyin, 4 thanh điệu, HSK 1-6, SRS Flashcard, tập viết chữ Hán từng nét và đấu Quiz 2 người thời gian thực.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#faf8f4",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
