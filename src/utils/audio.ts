@@ -33,14 +33,21 @@ export function getGlobalSpeechRate(): number {
   return globalSpeechRate;
 }
 
+export type TutorVoiceProvider = 'native' | 'elevenlabs' | 'ai-hd';
+
 function mapHdPlaybackRate(slow?: boolean, customRate?: number, bilingual?: boolean): number {
   if (slow) return 0.72;
-  if (bilingual) return 1.0;
   const r = customRate ?? globalSpeechRate;
-  // Natural neural voices already pace cleanly; map 0.55 / 0.72 / 0.95 to pleasant 0.78 / 0.90 / 1.02
-  if (r <= 0.6) return 0.78;
-  if (r <= 0.8) return 0.9;
-  return 1.02;
+  if (bilingual) {
+    // Respect beginner speed button on top bar so Tiểu Mạn never talks too fast!
+    if (r <= 0.6) return 0.82;
+    if (r <= 0.8) return 0.90;
+    return 1.0;
+  }
+  // Pure Mandarin playback: extra clear for tone recognition
+  if (r <= 0.6) return 0.75;
+  if (r <= 0.8) return 0.85;
+  return 0.98;
 }
 
 function pickChineseVoice(): SpeechSynthesisVoice | null {
@@ -217,6 +224,15 @@ function playObjectUrlOnSharedAudio(
     el.pause();
     el.currentTime = 0;
     el.src = url;
+    // Keep natural female pitch when slowing down audio on iOS Safari & Chrome!
+    const pitchEl = el as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+    };
+    pitchEl.preservesPitch = true;
+    pitchEl.webkitPreservesPitch = true;
+    pitchEl.mozPreservesPitch = true;
     el.playbackRate = playbackRate;
     el.onended = doneOk;
     el.onerror = doneErr;
@@ -293,9 +309,10 @@ function unlockAudioElement() {
 function fetchHdAudioUrl(
   cleanText: string,
   voice = 'Aoede',
+  provider: TutorVoiceProvider = 'native',
   timeoutMs = 13000
 ): Promise<{ url: string | null; provider?: string; reason?: string }> {
-  const cacheKey = `${voice}::${cleanText}`;
+  const cacheKey = `${provider}::${voice}::${cleanText}`;
   const cached = hdAudioCache.get(cacheKey);
   if (cached) return Promise.resolve({ url: cached.url, provider: cached.provider });
 
@@ -315,7 +332,7 @@ function fetchHdAudioUrl(
   const task = fetch('/api/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: cleanText, voice, userKey: userKey || undefined }),
+    body: JSON.stringify({ text: cleanText, voice, provider, userKey: userKey || undefined }),
     signal: controller.signal
   })
     .then(async (res) => {
@@ -326,7 +343,7 @@ function fetchHdAudioUrl(
       if (!res.ok) {
         return { url: null, reason: `http_${res.status}` };
       }
-      const provider = res.headers.get('X-TTS-Provider') || 'gemini';
+      const actualProvider = res.headers.get('X-TTS-Provider') || provider;
       const blob = await res.blob();
       if (blob.size < 200) {
         return { url: null, reason: 'empty_audio' };
@@ -341,8 +358,8 @@ function fetchHdAudioUrl(
           hdAudioCache.delete(oldestKey);
         }
       }
-      hdAudioCache.set(cacheKey, { url, provider });
-      return { url, provider };
+      hdAudioCache.set(cacheKey, { url, provider: actualProvider });
+      return { url, provider: actualProvider };
     })
     .catch((err) => {
       window.clearTimeout(timer);
@@ -357,11 +374,11 @@ function fetchHdAudioUrl(
   return task;
 }
 
-/** Silently pre-warm Google Gemini HD (Aoede) audio into RAM cache so Live Call greeting plays in 0ms! */
-export function prefetchHdAudio(text: string, voice = 'Aoede') {
+/** Silently pre-warm Tiểu Mạn audio into RAM cache so Live Call greeting plays in 0ms! */
+export function prefetchHdAudio(text: string, voice = 'Aoede', provider: TutorVoiceProvider = 'native') {
   const cleanText = text.trim();
   if (typeof window === 'undefined' || !cleanText) return;
-  void fetchHdAudioUrl(cleanText, voice, 12500);
+  void fetchHdAudioUrl(cleanText, voice, provider, 12500);
 }
 
 export function speakChinese(
@@ -373,6 +390,7 @@ export function speakChinese(
     hd?: boolean;
     onEnd?: () => void;
     voice?: string;
+    provider?: TutorVoiceProvider;
     onLoadingChange?: (loading: boolean) => void;
     onVoiceSource?: (source: 'hd' | 'fallback', reason?: string) => void;
   }
@@ -388,8 +406,7 @@ export function speakChinese(
   const seq = speakSeq;
 
   // Instant 0ms local playback for study drills (Pinyin, 4 Tones, Flashcards, Lessons, Quiz)
-  // so rapid taps feel snappy and never waste Gemini API quota.
-  // Use Google Gemini HD Aoede voice when `hd: true` or `bilingual: true` (Tiểu Mạn AI)!
+  // so rapid taps feel snappy and never waste AI API quota.
   if (!options?.hd && !options?.bilingual) {
     options?.onLoadingChange?.(false);
     speakWithBrowserFallback(cleanText, seq, options);
@@ -399,7 +416,8 @@ export function speakChinese(
   // Synchronously unlock iOS Safari <audio> inside the user's click/tap before async /api/tts fetch!
   const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate, options?.bilingual);
   const voice = options?.voice || 'Aoede';
-  const cacheKey = `${voice}::${cleanText}`;
+  const provider: TutorVoiceProvider = options?.provider || 'native';
+  const cacheKey = `${provider}::${voice}::${cleanText}`;
 
   // 1. Instant 0ms play if already in client RAM cache (no silent-WAV race on iOS Safari!)
   const cachedEntry = hdAudioCache.get(cacheKey);
@@ -416,9 +434,9 @@ export function speakChinese(
 
   if (!audioElUnlocked) unlockAudioElement();
 
-  // 2. Fetch HD Neural Voice from /api/tts (Gemini Aoede -> ElevenLabs -> OpenAI) with 13s timeout
+  // 2. Fetch Neural Voice from /api/tts with 13s timeout
   options?.onLoadingChange?.(true);
-  fetchHdAudioUrl(cleanText, voice, 13000).then(({ url, provider, reason }) => {
+  fetchHdAudioUrl(cleanText, voice, provider, 13000).then(({ url, provider: actualProvider, reason }) => {
     if (seq !== speakSeq) return;
     options?.onLoadingChange?.(false);
 
@@ -428,7 +446,7 @@ export function speakChinese(
       return;
     }
 
-    options?.onVoiceSource?.('hd', provider || 'gemini');
+    options?.onVoiceSource?.('hd', actualProvider || provider);
     playObjectUrlOnSharedAudio(url, seq, playbackRate, options?.onEnd, () => {
       options?.onVoiceSource?.('fallback', 'playback_blocked');
       speakWithBrowserFallback(cleanText, seq, options);

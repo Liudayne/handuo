@@ -18,7 +18,15 @@ import {
   X
 } from 'lucide-react';
 import { HSKLevel } from '../types';
-import { playBase64Audio, playSFX, prefetchHdAudio, primeSpeech, speakChinese, stopSpeaking } from '../utils/audio';
+import {
+  playBase64Audio,
+  playSFX,
+  prefetchHdAudio,
+  primeSpeech,
+  speakChinese,
+  stopSpeaking,
+  TutorVoiceProvider
+} from '../utils/audio';
 import { RecordedVoiceClip, startVoiceRecording, VoiceRecorderController } from '../utils/voiceRecorder';
 
 async function fetchWithClientTimeout(url: string, options: RequestInit, timeoutMs = 22000): Promise<Response> {
@@ -263,6 +271,7 @@ const FREE_QUICK_CHIPS = [
 const LOCAL_KEY_STORAGE = 'handuo_user_gemini_key';
 const MEMORY_STORAGE = 'handuo_ai_memory_v1';
 const CORRECTION_STORAGE = 'handuo_ai_correction_v1';
+const VOICE_PROVIDER_STORAGE = 'handuo_ai_voice_provider_v1';
 
 type CallPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | 'paused';
 
@@ -343,6 +352,12 @@ export const AITutorView: React.FC<Props> = ({
   const [ttsLoading, setTtsLoading] = useState(false);
   const [voiceSource, setVoiceSource] = useState<'hd' | 'fallback' | null>(null);
   const [voiceFallbackReason, setVoiceFallbackReason] = useState<string | null>(null);
+  const [voiceProvider, setVoiceProvider] = useState<TutorVoiceProvider>(() => {
+    const saved = localStorage.getItem(VOICE_PROVIDER_STORAGE);
+    return saved === 'elevenlabs' || saved === 'ai-hd' || saved === 'native' ? saved : 'native';
+  });
+  const voiceProviderRef = useRef<TutorVoiceProvider>(voiceProvider);
+  voiceProviderRef.current = voiceProvider;
   const [liveHeard, setLiveHeard] = useState('');
   const [liveReply, setLiveReply] = useState<{
     spokenReply?: string;
@@ -380,9 +395,11 @@ export const AITutorView: React.FC<Props> = ({
       .then((d) => setServerConfigured(Boolean(d.configured)))
       .catch(() => setServerConfigured(false));
 
-    // Pre-warm Live Call greeting with Google HD (Aoede) once user opens Tiểu Mạn so clicking 📞 Gọi plays in 0ms!
+    // Pre-warm Live Call greeting with selected voice engine so clicking 📞 Gọi plays in 0ms!
     prefetchHdAudio(
-      'Chào bạn! Mình là Tiểu Mạn. Hôm nay bạn muốn hỏi câu tiếng Việt nào hay tập nói 你好 trước nè?'
+      'Chào bạn! Mình là Tiểu Mạn. Hôm nay bạn muốn hỏi câu tiếng Việt nào hay tập nói 你好 trước nè?',
+      'Aoede',
+      voiceProviderRef.current
     );
 
     return () => {
@@ -416,6 +433,7 @@ export const AITutorView: React.FC<Props> = ({
     setSpeakingMsgId(key);
     speakChinese(textToSpeak, {
       hd: true,
+      provider: voiceProviderRef.current,
       bilingual: mode === 'bilingual',
       slow: mode === 'slow',
       onEnd: () => setSpeakingMsgId((cur) => (cur === key ? null : cur))
@@ -520,10 +538,10 @@ export const AITutorView: React.FC<Props> = ({
         }
       }
 
-      // Auto-read pure Chinese snippet softly in mission mode using Google HD voice
+      // Auto-read pure Chinese snippet softly in mission mode using selected accurate voice
       if (tabMode === 'mission') {
         const cn = extractChineseForTTS(cleanFinal);
-        if (cn) speakChinese(cn, { hd: true });
+        if (cn) speakChinese(cn, { hd: true, provider: voiceProviderRef.current });
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Lỗi kết nối mạng.');
@@ -670,7 +688,7 @@ export const AITutorView: React.FC<Props> = ({
       }
 
       const cn = extractChineseForTTS(replyText);
-      if (cn) speakChinese(cn, { hd: true });
+      if (cn) speakChinese(cn, { hd: true, provider: voiceProviderRef.current });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Mất kết nối tới server.');
       setActiveMessages((prev) => prev.filter((m) => m.id !== userMsgId && m.id !== aiMsgId));
@@ -757,6 +775,7 @@ export const AITutorView: React.FC<Props> = ({
         } else {
           speakChinese(r.spokenReply || r.cn, {
             hd: true,
+            provider: voiceProviderRef.current,
             bilingual: true,
             onLoadingChange: (loading) => setTtsLoading(loading),
             onVoiceSource: (src, reason) => {
@@ -784,6 +803,7 @@ export const AITutorView: React.FC<Props> = ({
     setCallPhase('speaking');
     speakChinese(liveReply.spokenReply || liveReply.cn, {
       hd: true,
+      provider: voiceProviderRef.current,
       bilingual: true,
       onLoadingChange: (loading) => setTtsLoading(loading),
       onVoiceSource: (src, reason) => {
@@ -1387,7 +1407,7 @@ export const AITutorView: React.FC<Props> = ({
                 <div className="text-lg font-extrabold mt-0.5">Tiểu Mạn AI · {activeScenario.title}</div>
                 <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15">
                   {ttsLoading ? (
-                    <span className="text-amber-300">⏳ Đang tải giọng AI HD…</span>
+                    <span className="text-amber-300">⏳ Đang tải giọng đọc…</span>
                   ) : voiceSource === 'fallback' ? (
                     <span className="text-amber-300">
                       {voiceFallbackReason === 'rate_limit'
@@ -1395,16 +1415,65 @@ export const AITutorView: React.FC<Props> = ({
                         : '⚠️ Tạm dùng giọng máy dự phòng (mạng phản hồi chậm)'}
                     </span>
                   ) : voiceFallbackReason === 'fish' ? (
-                    <span className="text-emerald-300">✨ Giọng Fish Audio HD (Chính)</span>
+                    <span className="text-emerald-300">✨ Giọng Fish Audio HD</span>
                   ) : voiceFallbackReason === 'elevenlabs' ? (
-                    <span className="text-emerald-300">✨ Giọng ElevenLabs HD</span>
+                    <span className="text-emerald-300">🎙️ ElevenLabs Turbo v2.5 (Chậm rõ)</span>
                   ) : voiceFallbackReason === 'openai' ? (
                     <span className="text-emerald-300">✨ Giọng OpenAI HD</span>
                   ) : voiceFallbackReason === 'google-online' ? (
-                    <span className="text-cyan-300">🔊 Giọng Google Online (Song ngữ không giới hạn)</span>
+                    <span className="text-emerald-300">🎯 Giọng chuẩn bản xứ Việt–Trung</span>
                   ) : (
                     <span className="text-emerald-300">✨ Giọng Google HD (Aoede)</span>
                   )}
+                </div>
+
+                {/* 1-tap Live Voice Switcher */}
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'native' as const, label: '🎯 Chuẩn Việt–Trung' },
+                      { id: 'elevenlabs' as const, label: '🎙️ ElevenLabs chậm' },
+                      { id: 'ai-hd' as const, label: '✨ Fish / Gemini HD' }
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setVoiceProvider(opt.id);
+                        voiceProviderRef.current = opt.id;
+                        try {
+                          localStorage.setItem(VOICE_PROVIDER_STORAGE, opt.id);
+                        } catch {
+                          // ignore
+                        }
+                        // Immediately sample the current reply in the newly picked voice!
+                        primeSpeech();
+                        recorderRef.current?.cancel();
+                        setCallPhase('speaking');
+                        speakChinese(liveReply.spokenReply || liveReply.cn, {
+                          hd: true,
+                          provider: opt.id,
+                          bilingual: true,
+                          onLoadingChange: (loading) => setTtsLoading(loading),
+                          onVoiceSource: (src, reason) => {
+                            setVoiceSource(src);
+                            setVoiceFallbackReason(reason || null);
+                          },
+                          onEnd: () => {
+                            if (liveCallOpenRef.current) setCallPhase('paused');
+                          }
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border transition ${
+                        voiceProvider === opt.id
+                          ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
+                          : 'bg-white/5 border-white/15 text-white/65 hover:bg-white/15'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -1511,6 +1580,7 @@ export const AITutorView: React.FC<Props> = ({
                       setCallPhase('speaking');
                       speakChinese(liveReply.cn, {
                         hd: true,
+                        provider: voiceProviderRef.current,
                         onLoadingChange: (loading) => setTtsLoading(loading),
                         onVoiceSource: (src, reason) => {
                           setVoiceSource(src);
@@ -1568,6 +1638,7 @@ export const AITutorView: React.FC<Props> = ({
                 setCallPhase('speaking');
                 speakChinese(liveReply.cn, {
                   hd: true,
+                  provider: voiceProviderRef.current,
                   slow: true,
                   onLoadingChange: (loading) => setTtsLoading(loading),
                   onVoiceSource: (src, reason) => {
