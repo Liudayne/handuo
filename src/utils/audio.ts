@@ -7,7 +7,8 @@ let speakSeq = 0;
 // Singleton HTMLAudioElement unlocked synchronously on user gesture so iOS Safari allows async playback!
 let sharedAudio: HTMLAudioElement | null = null;
 let audioElUnlocked = false;
-const hdAudioCache = new Map<string, string>(); // text -> ObjectURL
+const hdAudioCache = new Map<string, string>(); // voice::text -> ObjectURL
+const inFlightHdAudio = new Map<string, Promise<{ url: string | null; reason?: string }>>();
 const MAX_CLIENT_AUDIO_CACHE = 120;
 
 // Valid 44-byte 1-sample silent WAV used to unlock iOS Safari <audio> inside tap handlers
@@ -219,7 +220,7 @@ function playObjectUrlOnSharedAudio(
     el.playbackRate = playbackRate;
     el.onended = doneOk;
     el.onerror = doneErr;
-    safetyTimer = window.setTimeout(doneOk, 18000);
+    safetyTimer = window.setTimeout(doneOk, 24000);
 
     const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
@@ -289,49 +290,20 @@ function unlockAudioElement() {
   }
 }
 
-export function speakChinese(
-  text: string,
-  options?: { slow?: boolean; rate?: number; bilingual?: boolean; hd?: boolean; onEnd?: () => void; voice?: string }
-) {
-  const cleanText = text.trim();
-  if (typeof window === 'undefined' || !cleanText) {
-    options?.onEnd?.();
-    return;
-  }
-
-  stopSpeaking();
-  const seq = speakSeq;
-
-  // Instant 0ms local playback for study drills (Pinyin, 4 Tones, Flashcards, Lessons, Quiz)
-  // so rapid taps feel snappy and never waste Gemini API quota.
-  // Use Google Gemini HD Aoede voice when `hd: true` or `bilingual: true` (Tiểu Mạn AI)!
-  if (!options?.hd && !options?.bilingual) {
-    speakWithBrowserFallback(cleanText, seq, options);
-    return;
-  }
-
-  // Synchronously unlock iOS Safari <audio> inside the user's click/tap before async /api/tts fetch!
-  if (!audioElUnlocked) unlockAudioElement();
-  const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate, options?.bilingual);
-  const voice = options?.voice || 'Aoede';
+function fetchHdAudioUrl(
+  cleanText: string,
+  voice = 'Aoede',
+  timeoutMs = 13000
+): Promise<{ url: string | null; reason?: string }> {
   const cacheKey = `${voice}::${cleanText}`;
+  const cached = hdAudioCache.get(cacheKey);
+  if (cached) return Promise.resolve({ url: cached });
 
-  // 1. Instant 0ms play if already in client RAM cache
-  const cachedUrl = hdAudioCache.get(cacheKey);
-  if (cachedUrl) {
-    playObjectUrlOnSharedAudio(
-      cachedUrl,
-      seq,
-      playbackRate,
-      options?.onEnd,
-      () => speakWithBrowserFallback(cleanText, seq, options)
-    );
-    return;
-  }
+  const existing = inFlightHdAudio.get(cacheKey);
+  if (existing) return existing;
 
-  // 2. Fetch Google Gemini HD Neural Voice from /api/tts (supports both VI & ZH!) with 6.5s timeout; fallback splits VI/ZH cleanly
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 6500);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const userKey = (() => {
     try {
       return localStorage.getItem('handuo_user_gemini_key') || '';
@@ -340,7 +312,7 @@ export function speakChinese(
     }
   })();
 
-  fetch('/api/tts', {
+  const task = fetch('/api/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: cleanText, voice, userKey: userKey || undefined }),
@@ -348,9 +320,16 @@ export function speakChinese(
   })
     .then(async (res) => {
       window.clearTimeout(timer);
-      if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+      if (res.status === 429) {
+        return { url: null, reason: 'rate_limit' };
+      }
+      if (!res.ok) {
+        return { url: null, reason: `http_${res.status}` };
+      }
       const blob = await res.blob();
-      if (blob.size < 200) throw new Error('Empty TTS audio');
+      if (blob.size < 200) {
+        return { url: null, reason: 'empty_audio' };
+      }
       const url = URL.createObjectURL(blob);
 
       if (hdAudioCache.size >= MAX_CLIENT_AUDIO_CACHE) {
@@ -362,22 +341,98 @@ export function speakChinese(
         }
       }
       hdAudioCache.set(cacheKey, url);
-
-      if (seq !== speakSeq) return;
-      playObjectUrlOnSharedAudio(
-        url,
-        seq,
-        playbackRate,
-        options?.onEnd,
-        () => speakWithBrowserFallback(cleanText, seq, options)
-      );
+      return { url };
     })
-    .catch(() => {
+    .catch((err) => {
       window.clearTimeout(timer);
-      if (seq === speakSeq) {
-        speakWithBrowserFallback(cleanText, seq, options);
-      }
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      return { url: null, reason: isAbort ? 'timeout' : 'network' };
+    })
+    .finally(() => {
+      inFlightHdAudio.delete(cacheKey);
     });
+
+  inFlightHdAudio.set(cacheKey, task);
+  return task;
+}
+
+/** Silently pre-warm Google Gemini HD (Aoede) audio into RAM cache so Live Call greeting plays in 0ms! */
+export function prefetchHdAudio(text: string, voice = 'Aoede') {
+  const cleanText = text.trim();
+  if (typeof window === 'undefined' || !cleanText) return;
+  void fetchHdAudioUrl(cleanText, voice, 12500);
+}
+
+export function speakChinese(
+  text: string,
+  options?: {
+    slow?: boolean;
+    rate?: number;
+    bilingual?: boolean;
+    hd?: boolean;
+    onEnd?: () => void;
+    voice?: string;
+    onLoadingChange?: (loading: boolean) => void;
+    onVoiceSource?: (source: 'hd' | 'fallback', reason?: string) => void;
+  }
+) {
+  const cleanText = text.trim();
+  if (typeof window === 'undefined' || !cleanText) {
+    options?.onLoadingChange?.(false);
+    options?.onEnd?.();
+    return;
+  }
+
+  stopSpeaking();
+  const seq = speakSeq;
+
+  // Instant 0ms local playback for study drills (Pinyin, 4 Tones, Flashcards, Lessons, Quiz)
+  // so rapid taps feel snappy and never waste Gemini API quota.
+  // Use Google Gemini HD Aoede voice when `hd: true` or `bilingual: true` (Tiểu Mạn AI)!
+  if (!options?.hd && !options?.bilingual) {
+    options?.onLoadingChange?.(false);
+    speakWithBrowserFallback(cleanText, seq, options);
+    return;
+  }
+
+  // Synchronously unlock iOS Safari <audio> inside the user's click/tap before async /api/tts fetch!
+  const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate, options?.bilingual);
+  const voice = options?.voice || 'Aoede';
+  const cacheKey = `${voice}::${cleanText}`;
+
+  // 1. Instant 0ms play if already in client RAM cache (no silent-WAV race on iOS Safari!)
+  const cachedUrl = hdAudioCache.get(cacheKey);
+  if (cachedUrl) {
+    audioElUnlocked = true;
+    options?.onLoadingChange?.(false);
+    options?.onVoiceSource?.('hd');
+    playObjectUrlOnSharedAudio(cachedUrl, seq, playbackRate, options?.onEnd, () => {
+      options?.onVoiceSource?.('fallback', 'playback_blocked');
+      speakWithBrowserFallback(cleanText, seq, options);
+    });
+    return;
+  }
+
+  if (!audioElUnlocked) unlockAudioElement();
+
+  // 2. Fetch Google Gemini HD Neural Voice from /api/tts (supports both VI & ZH!) with 13s timeout
+  options?.onLoadingChange?.(true);
+  fetchHdAudioUrl(cleanText, voice, 13000).then(({ url, reason }) => {
+    if (seq !== speakSeq) return;
+    options?.onLoadingChange?.(false);
+
+    if (!url) {
+      options?.onVoiceSource?.('fallback', reason || 'timeout');
+      speakWithBrowserFallback(cleanText, seq, options);
+      return;
+    }
+
+    options?.onVoiceSource?.('hd');
+    playObjectUrlOnSharedAudio(url, seq, playbackRate, options?.onEnd, () => {
+      options?.onVoiceSource?.('fallback', 'playback_blocked');
+      speakWithBrowserFallback(cleanText, seq, options);
+    });
+  });
 }
 
 export function stopSpeaking() {
@@ -410,13 +465,18 @@ export function primeSpeech() {
   const el = getSharedAudio();
   if (el && !audioElUnlocked) {
     try {
+      el.onended = null;
+      el.onerror = null;
       el.src = SILENT_WAV_DATA_URI;
       const p = el.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
-          el.pause();
-          el.currentTime = 0;
           audioElUnlocked = true;
+          // Only reset if another HD track hasn't already taken over el.src!
+          if (el.src === SILENT_WAV_DATA_URI) {
+            el.pause();
+            el.currentTime = 0;
+          }
         }).catch(() => {});
       }
     } catch {

@@ -18,7 +18,7 @@ import {
   X
 } from 'lucide-react';
 import { HSKLevel } from '../types';
-import { playBase64Audio, playSFX, primeSpeech, speakChinese, stopSpeaking } from '../utils/audio';
+import { playBase64Audio, playSFX, prefetchHdAudio, primeSpeech, speakChinese, stopSpeaking } from '../utils/audio';
 import { RecordedVoiceClip, startVoiceRecording, VoiceRecorderController } from '../utils/voiceRecorder';
 
 async function fetchWithClientTimeout(url: string, options: RequestInit, timeoutMs = 22000): Promise<Response> {
@@ -340,6 +340,9 @@ export const AITutorView: React.FC<Props> = ({
   const liveCallOpenRef = useRef(false);
   liveCallOpenRef.current = liveCallOpen;
   const [callPhase, setCallPhase] = useState<CallPhase>('idle');
+  const [ttsLoading, setTtsLoading] = useState(false);
+  const [voiceSource, setVoiceSource] = useState<'hd' | 'fallback' | null>(null);
+  const [voiceFallbackReason, setVoiceFallbackReason] = useState<string | null>(null);
   const [liveHeard, setLiveHeard] = useState('');
   const [liveReply, setLiveReply] = useState<{
     spokenReply?: string;
@@ -350,7 +353,7 @@ export const AITutorView: React.FC<Props> = ({
     correction?: string;
   }>({
     spokenReply:
-      'Chào bạn! Mình là Tiểu Mạn. Hôm nay bạn muốn hỏi câu tiếng Việt nào hay tập nói tiếng Trung trước nè?',
+      'Chào bạn! Mình là Tiểu Mạn. Hôm nay bạn muốn hỏi câu tiếng Việt nào hay tập nói 你好 trước nè?',
     cn: '你好！今天想学什么？',
     pinyin: 'Nǐ hǎo! Jīntiān xiǎng xué shénme?',
     vi: 'Xin chào! Hôm nay bạn muốn học gì?',
@@ -376,6 +379,11 @@ export const AITutorView: React.FC<Props> = ({
       .then((r) => r.json())
       .then((d) => setServerConfigured(Boolean(d.configured)))
       .catch(() => setServerConfigured(false));
+
+    // Pre-warm Live Call greeting with Google HD (Aoede) once user opens Tiểu Mạn so clicking 📞 Gọi plays in 0ms!
+    prefetchHdAudio(
+      'Chào bạn! Mình là Tiểu Mạn. Hôm nay bạn muốn hỏi câu tiếng Việt nào hay tập nói 你好 trước nè?'
+    );
 
     return () => {
       recorderRef.current?.cancel();
@@ -512,10 +520,10 @@ export const AITutorView: React.FC<Props> = ({
         }
       }
 
-      // Auto-read pure Chinese snippet softly in mission mode
+      // Auto-read pure Chinese snippet softly in mission mode using Google HD voice
       if (tabMode === 'mission') {
         const cn = extractChineseForTTS(cleanFinal);
-        if (cn) speakChinese(cn);
+        if (cn) speakChinese(cn, { hd: true });
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Lỗi kết nối mạng.');
@@ -662,7 +670,7 @@ export const AITutorView: React.FC<Props> = ({
       }
 
       const cn = extractChineseForTTS(replyText);
-      if (cn) speakChinese(cn);
+      if (cn) speakChinese(cn, { hd: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Mất kết nối tới server.');
       setActiveMessages((prev) => prev.filter((m) => m.id !== userMsgId && m.id !== aiMsgId));
@@ -738,13 +746,25 @@ export const AITutorView: React.FC<Props> = ({
         };
 
         if (data.audioBase64) {
+          setTtsLoading(false);
+          setVoiceSource('hd');
+          setVoiceFallbackReason(null);
           playBase64Audio(data.audioBase64, data.audioMimeType || 'audio/wav', {
             bilingual: true,
             fallbackText: r.spokenReply || r.cn,
             onEnd: afterSpeak
           });
         } else {
-          speakChinese(r.spokenReply || r.cn, { hd: true, bilingual: true, onEnd: afterSpeak });
+          speakChinese(r.spokenReply || r.cn, {
+            hd: true,
+            bilingual: true,
+            onLoadingChange: (loading) => setTtsLoading(loading),
+            onVoiceSource: (src, reason) => {
+              setVoiceSource(src);
+              setVoiceFallbackReason(reason || null);
+            },
+            onEnd: afterSpeak
+          });
         }
       }
     } catch (err) {
@@ -759,10 +779,17 @@ export const AITutorView: React.FC<Props> = ({
     liveCallOpenRef.current = true;
     setErrorMsg(null);
     setLiveHeard('');
+    setVoiceSource(null);
+    setVoiceFallbackReason(null);
     setCallPhase('speaking');
     speakChinese(liveReply.spokenReply || liveReply.cn, {
       hd: true,
       bilingual: true,
+      onLoadingChange: (loading) => setTtsLoading(loading),
+      onVoiceSource: (src, reason) => {
+        setVoiceSource(src);
+        setVoiceFallbackReason(reason || null);
+      },
       onEnd: () => {
         if (liveCallOpenRef.current) {
           window.setTimeout(() => {
@@ -777,6 +804,9 @@ export const AITutorView: React.FC<Props> = ({
     liveCallOpenRef.current = false;
     setLiveCallOpen(false);
     setCallPhase('idle');
+    setTtsLoading(false);
+    setVoiceSource(null);
+    setVoiceFallbackReason(null);
     setIsListening(false);
     setMicLevel(0);
     recorderRef.current?.cancel();
@@ -789,6 +819,7 @@ export const AITutorView: React.FC<Props> = ({
     if (callPhase === 'listening') {
       recorderRef.current?.stopNow();
     } else if (callPhase === 'speaking') {
+      setTtsLoading(false);
       stopSpeaking();
       beginMic(true);
     } else if (callPhase === 'paused' || callPhase === 'idle') {
@@ -1349,11 +1380,24 @@ export const AITutorView: React.FC<Props> = ({
                 <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
               </div>
               <div>
-                <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 flex-wrap">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  Live Voice · Gemini HD (Aoede) · HSK {level}
+                  <span>Live Voice · HSK {level}</span>
                 </div>
                 <div className="text-lg font-extrabold mt-0.5">Tiểu Mạn AI · {activeScenario.title}</div>
+                <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15">
+                  {ttsLoading ? (
+                    <span className="text-amber-300">⏳ Đang tải giọng Google HD (Aoede)…</span>
+                  ) : voiceSource === 'fallback' ? (
+                    <span className="text-amber-300">
+                      {voiceFallbackReason === 'rate_limit'
+                        ? '⚠️ Google TTS tạm hết lượt/phút (đang dùng giọng máy dự phòng)'
+                        : '⚠️ Tạm dùng giọng máy dự phòng (mạng phản hồi chậm)'}
+                    </span>
+                  ) : (
+                    <span className="text-emerald-300">✨ Giọng Google HD (Aoede)</span>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -1404,13 +1448,13 @@ export const AITutorView: React.FC<Props> = ({
                   </div>
                 ) : (
                   <span className="text-5xl">
-                    {callPhase === 'speaking' ? '🗣️' : callPhase === 'thinking' ? '⚡' : '🎙️'}
+                    {callPhase === 'speaking' ? (ttsLoading ? '⏳' : '🗣️') : callPhase === 'thinking' ? '⚡' : '🎙️'}
                   </span>
                 )}
                 <span className="text-[11px] font-extrabold uppercase tracking-wider mt-2 text-white/95 px-3">
                   {callPhase === 'listening' &&
                     (speechDetected ? 'Đang nghe bạn nói…' : 'Nói Việt hoặc Trung')}
-                  {callPhase === 'speaking' && 'Tiểu Mạn đang nói'}
+                  {callPhase === 'speaking' && (ttsLoading ? 'Đang tải giọng thật…' : 'Tiểu Mạn đang nói')}
                   {callPhase === 'thinking' && 'Tiểu Mạn đang nghe…'}
                   {(callPhase === 'paused' || callPhase === 'idle') && 'Chạm để nói tiếp'}
                 </span>
@@ -1422,7 +1466,10 @@ export const AITutorView: React.FC<Props> = ({
                 (autoSendSilence
                   ? 'Ngừng nói 1.3 giây sẽ tự gửi · hoặc chạm hình tròn để gửi ngay'
                   : 'Nói xong chạm hình tròn hoặc nút Gửi ngay')}
-              {callPhase === 'speaking' && 'Chạm hình tròn bất cứ lúc nào để ngắt lời và nói tiếp'}
+              {callPhase === 'speaking' &&
+                (ttsLoading
+                  ? 'Đang tạo giọng người thật Google HD (Aoede), đợi 2–4 giây nhé…'
+                  : 'Chạm hình tròn bất cứ lúc nào để ngắt lời và nói tiếp')}
               {callPhase === 'thinking' && 'Gemini AI đang phân tích giọng & phát âm của bạn…'}
               {(callPhase === 'paused' || callPhase === 'idle') && 'Bấm hình tròn ở giữa để bắt đầu nói chuyện'}
             </div>
@@ -1456,6 +1503,11 @@ export const AITutorView: React.FC<Props> = ({
                       setCallPhase('speaking');
                       speakChinese(liveReply.cn, {
                         hd: true,
+                        onLoadingChange: (loading) => setTtsLoading(loading),
+                        onVoiceSource: (src, reason) => {
+                          setVoiceSource(src);
+                          setVoiceFallbackReason(reason || null);
+                        },
                         onEnd: () => {
                           if (liveCallOpenRef.current) setCallPhase('paused');
                         }
@@ -1509,6 +1561,11 @@ export const AITutorView: React.FC<Props> = ({
                 speakChinese(liveReply.cn, {
                   hd: true,
                   slow: true,
+                  onLoadingChange: (loading) => setTtsLoading(loading),
+                  onVoiceSource: (src, reason) => {
+                    setVoiceSource(src);
+                    setVoiceFallbackReason(reason || null);
+                  },
                   onEnd: () => {
                     if (liveCallOpenRef.current) setCallPhase('paused');
                   }

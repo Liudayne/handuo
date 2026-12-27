@@ -396,20 +396,24 @@ function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSamp
   return Buffer.concat([header, pcmBuffer]);
 }
 
-async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs = 6000) {
-  const cleanText = String(text || '').trim().slice(0, 260);
-  if (!cleanText || !apiKey) return null;
+async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs = 12000) {
+  const cleanText = String(text || '').trim().slice(0, 320);
+  if (!cleanText || !apiKey) {
+    return { ok: false, status: 400, error: 'Thiếu văn bản hoặc API key' };
+  }
 
   const voice = /^(Aoede|Kore|Zephyr|Leda|Puck|Charon)$/i.test(voiceName) ? voiceName : 'Aoede';
   const cacheKey = `${voice}::${cleanText}`;
   if (ttsCache.has(cacheKey)) {
-    return ttsCache.get(cacheKey);
+    return { ok: true, ...ttsCache.get(cacheKey), cached: true };
   }
 
   const baseModels = ['gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'];
   const ttsModels = cachedWorkingTtsModel
     ? [cachedWorkingTtsModel, ...baseModels.filter((m) => m !== cachedWorkingTtsModel)]
     : baseModels;
+
+  let lastErr = 'Không tạo được giọng Gemini TTS';
 
   for (const model of ttsModels) {
     try {
@@ -435,15 +439,28 @@ async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs 
         timeoutMs
       );
       if (r.status === 429) {
-        // Quota/RPM hit — return null immediately so client falls back cleanly instead of hanging 16s
-        return null;
+        return { ok: false, status: 429, error: 'Google TTS tạm hết lượt/phút (Free Tier)' };
       }
-      if (!r.ok) continue;
+      if (!r.ok) {
+        const errBody = await r.text().catch(() => '');
+        lastErr = `Gemini TTS HTTP ${r.status}`;
+        try {
+          lastErr = JSON.parse(errBody)?.error?.message || lastErr;
+        } catch {
+          // ignore
+        }
+        // Only try secondary model if this model name isn't found / unsupported
+        if (r.status === 404 || r.status === 400) continue;
+        break;
+      }
       const data = await r.json();
       const parts = data?.candidates?.[0]?.content?.parts || [];
       const audioPart = parts.find((p) => p?.inlineData?.data || p?.inline_data?.data);
       const inline = audioPart?.inlineData || audioPart?.inline_data;
-      if (!inline?.data) continue;
+      if (!inline?.data) {
+        lastErr = 'Gemini TTS không trả về dữ liệu âm thanh';
+        continue;
+      }
 
       const rawBuf = Buffer.from(inline.data, 'base64');
       const mime = String(inline.mimeType || inline.mime_type || 'audio/L16;codec=pcm;rate=24000');
@@ -464,12 +481,14 @@ async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs 
         if (firstKey) ttsCache.delete(firstKey);
       }
       ttsCache.set(cacheKey, entry);
-      return entry;
-    } catch {
-      // try next TTS model
+      return { ok: true, ...entry, cached: false };
+    } catch (err) {
+      lastErr = err?.message || 'Timeout kết nối Google TTS';
+      // Do not wait another 12s on a broken secondary model after a timeout
+      if (/Timeout|abort/i.test(lastErr)) break;
     }
   }
-  return null;
+  return { ok: false, status: 502, error: lastErr };
 }
 
 app.get('/api/ai-status', (req, res) => {
@@ -542,8 +561,14 @@ app.get('/api/ai-diag', async (req, res) => {
       return { ok: r.ok, status: r.status, error: d?.error?.message };
     }),
     probe('gemini-3.8-flash-lite-tts', async () => {
-      const tts = await synthesizeGeminiTTS('你好', apiKey, 'Aoede', 6500);
-      return { ok: Boolean(tts), bytes: tts?.buf?.length || 0, model: tts?.model || null };
+      const tts = await synthesizeGeminiTTS('你好', apiKey, 'Aoede', 10000);
+      return {
+        ok: Boolean(tts?.ok),
+        status: tts?.ok ? 200 : tts?.status || 502,
+        bytes: tts?.buf?.length || 0,
+        model: tts?.model || null,
+        error: tts?.ok ? undefined : tts?.error
+      };
     })
   ]);
 
@@ -555,14 +580,19 @@ app.post('/api/tts', async (req, res) => {
   const { text = '', voice = 'Aoede', userKey = '' } = req.body || {};
   const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
   if (!apiKey) return res.status(400).json({ error: 'Chưa cấu hình GEMINI_API_KEY' });
-  const cleanText = String(text || '').trim().slice(0, 360);
+  const cleanText = String(text || '').trim().slice(0, 320);
   if (!cleanText) return res.status(400).json({ error: 'Thiếu văn bản cần đọc' });
 
-  const result = await synthesizeGeminiTTS(cleanText, apiKey, voice, 6500);
-  if (!result) {
-    return res.status(502).json({ error: 'Không tạo được giọng Gemini TTS' });
+  const result = await synthesizeGeminiTTS(cleanText, apiKey, voice, 12500);
+  if (!result?.ok) {
+    const status = result?.status || 502;
+    return res.status(status).json({
+      error: result?.error || 'Không tạo được giọng Gemini TTS',
+      rateLimited: status === 429
+    });
   }
   res.setHeader('Content-Type', result.mime);
+  res.setHeader('X-TTS-Model', result.model || 'gemini-tts');
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.send(result.buf);
 });
@@ -898,15 +928,15 @@ app.post('/api/ai-voice', async (req, res) => {
 - Ghi nhớ người học: ${memory || 'Chưa có'}.
 - Hãy NGHE KỸ file âm thanh người học vừa nói (họ có thể hỏi hoàn toàn bằng tiếng Việt, nói tiếng Trung, hoặc nói lẫn Việt–Trung!).
 - CÁCH TRẢ LỜI QUAN TRỌNG (giống gia sư kèm 1-1 thật sự):
-  1. Trường "spokenReply" sẽ được đọc thành tiếng bằng giọng AI song ngữ Việt–Trung! Hãy viết CỰC NGẮN GỌN & TỰ NHIÊN (1–2 câu, tối đa 30 chữ) pha tiếng Việt + câu tiếng Trung chuẩn (KHÔNG viết Pinyin hay dấu ngoặc vào spokenReply!).
-     - Ví dụ người học hỏi tiếng Việt ("Gọi trà sữa ít đá nói sao?"): spokenReply = "Dễ lắm! Bạn nói là 我要一杯少冰奶茶。Thử đọc lại theo mình nhé!"
-     - Ví dụ người học nói pha Việt–Trung ("Wǒ yào yì bēi trà sữa"): spokenReply = "Sắp đúng rồi! Trà sữa là 奶茶, cả câu là 我要一杯奶茶。Nói lại thử nào!"
-     - Ví dụ người học hỏi định hướng ("Hôm nay học gì?"): spokenReply = "Hôm nay tập giới thiệu tên nha! Bạn nói thử câu 你好，我叫... đi!"
+  1. Trường "spokenReply" sẽ được đọc thành tiếng bằng giọng AI song ngữ Việt–Trung! Hãy viết CỰC NGẮN GỌN & TỰ NHIÊN (1–2 câu cực ngắn, tối đa 22 chữ) pha tiếng Việt + câu tiếng Trung chuẩn (KHÔNG viết Pinyin hay dấu ngoặc vào spokenReply!).
+     - Ví dụ người học hỏi tiếng Việt ("Gọi trà sữa ít đá nói sao?"): spokenReply = "Dễ lắm! Bạn nói 我要一杯少冰奶茶。Thử đọc theo mình nhé!"
+     - Ví dụ người học nói pha Việt–Trung ("Wǒ yào yì bēi trà sữa"): spokenReply = "Sắp đúng rồi! Cả câu là 我要一杯奶茶。Nói lại thử nào!"
+     - Ví dụ người học hỏi định hướng ("Hôm nay học gì?"): spokenReply = "Hôm nay tập giới thiệu tên nha! Thử nói 你好，我叫... đi!"
   2. Trường "nextStep" PHẢI xưng hô trực tiếp "Bạn thử nói: ..." (TUYỆT ĐỐI KHÔNG viết kiểu ngôi thứ ba như "Yêu cầu người học...").
   3. Nếu đoạn âm thanh chỉ có tiếng ồn / im lặng không nghe rõ, đặt "heard": "" và spokenReply mời họ nói lại ngắn gọn bằng tiếng Việt.
   4. TUYỆT ĐỐI KHÔNG ghi âm Hán-Việt!
 - Chỉ trả về JSON hợp lệ:
-{"heard":"Chép lại ngắn gọn điều người học vừa nói","spokenReply":"1-2 câu ngắn song ngữ Việt-Trung tự nhiên (tối đa 30 chữ, không Pinyin)","cn":"Câu tiếng Trung mẫu hoặc câu đã sửa chuẩn (chỉ chữ Hán)","pinyin":"Pinyin có dấu đầy đủ cho câu cn","vi":"Nghĩa tiếng Việt tự nhiên của câu cn","nextStep":"Viết trực tiếp cho bạn học, VD: Thử nói câu 我要一杯奶茶","correction":"Nhận xét ngắn về phát âm/ngữ pháp bằng tiếng Việt, hoặc để trống"}`
+{"heard":"Chép lại ngắn gọn điều người học vừa nói","spokenReply":"1-2 câu cực ngắn song ngữ Việt-Trung tự nhiên (tối đa 22 chữ, không Pinyin)","cn":"Câu tiếng Trung mẫu hoặc câu đã sửa chuẩn (chỉ chữ Hán)","pinyin":"Pinyin có dấu đầy đủ cho câu cn","vi":"Nghĩa tiếng Việt tự nhiên của câu cn","nextStep":"Viết trực tiếp cho bạn học, VD: Thử nói câu 我要一杯奶茶","correction":"Nhận xét ngắn về phát âm/ngữ pháp bằng tiếng Việt, hoặc để trống"}`
       : `Bạn là Tiểu Mạn (小曼), gia sư AI học tiếng Trung song ngữ Việt–Trung chủ động định hướng cho ${userName} (trình độ HSK ${level}).
 - Phong cách sửa lỗi: ${correctionRule}
 - Ghi nhớ người học: ${memory || 'Chưa có'}.
