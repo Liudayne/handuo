@@ -346,6 +346,10 @@ function getElevenLabsKey() {
   return (process.env.ELEVENLABS_API_KEY || '').trim();
 }
 
+function getFishKey() {
+  return (process.env.FISH_API_KEY || '').trim();
+}
+
 function getOpenAIKey() {
   return (process.env.OPENAI_API_KEY || '').trim();
 }
@@ -560,6 +564,113 @@ async function synthesizeElevenLabsTTS(cleanText, elevenKey, timeoutMs = 10000) 
   return { ok: false, status: 502, error: lastErr };
 }
 
+async function synthesizeFishAudioTTS(cleanText, fishKey, timeoutMs = 11000) {
+  const preferredVoice = (process.env.FISH_VOICE_ID || '933563129e564b19a115bedd57b7406a').trim();
+  const payloads = preferredVoice
+    ? [
+        { text: cleanText, reference_id: preferredVoice, format: 'mp3' },
+        { text: cleanText, format: 'mp3' }
+      ]
+    : [{ text: cleanText, format: 'mp3' }];
+
+  let lastErr = 'Fish Audio TTS lỗi';
+  for (const body of payloads) {
+    try {
+      const r = await fetchWithTimeout(
+        'https://api.fish.audio/v1/tts',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${fishKey}`,
+            'Content-Type': 'application/json',
+            model: process.env.FISH_TTS_MODEL?.trim() || 's3-pro-free'
+          },
+          body: JSON.stringify(body)
+        },
+        timeoutMs
+      );
+      if (r.status === 429) {
+        return { ok: false, status: 429, error: 'Fish Audio tạm giới hạn tốc độ' };
+      }
+      if (!r.ok) {
+        lastErr = `Fish Audio HTTP ${r.status}`;
+        if (r.status === 404 || r.status === 400) continue;
+        break;
+      }
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 200) continue;
+      return {
+        ok: true,
+        buf,
+        mime: 'audio/mpeg',
+        model: process.env.FISH_TTS_MODEL?.trim() || 's3-pro-free',
+        provider: 'fish'
+      };
+    } catch (err) {
+      lastErr = err?.message || 'Timeout Fish Audio';
+      break;
+    }
+  }
+  return { ok: false, status: 502, error: lastErr };
+}
+
+/** Zero-key bilingual Google Online Voice (splits Vietnamese & Mandarin Chinese cleanly into 1 MP3!) */
+async function synthesizeGoogleTranslateTTS(cleanText, timeoutMs = 6000) {
+  try {
+    const rawParts = cleanText
+      .split(/([\u4e00-\u9fff0-9，。！？、]+)/g)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && /[a-z\u00c0-\u1ef9\u4e00-\u9fff]/i.test(s));
+
+    if (rawParts.length === 0) {
+      return { ok: false, status: 400, error: 'Không có nội dung đọc' };
+    }
+
+    // Split any segment > 170 chars on sentence boundaries so Google Translate TTS never rejects length
+    const chunks = [];
+    for (const part of rawParts) {
+      const isZh = /[\u4e00-\u9fff]/.test(part);
+      let rem = part;
+      while (rem.length > 170) {
+        const cut = Math.max(rem.lastIndexOf(' ', 170), rem.lastIndexOf('，', 170), rem.lastIndexOf('。', 170));
+        const idx = cut > 40 ? cut + 1 : 170;
+        chunks.push({ text: rem.slice(0, idx).trim(), lang: isZh ? 'zh-CN' : 'vi' });
+        rem = rem.slice(idx).trim();
+      }
+      if (rem) chunks.push({ text: rem, lang: isZh ? 'zh-CN' : 'vi' });
+    }
+
+    const buffers = await Promise.all(
+      chunks.slice(0, 8).map(async ({ text, lang }) => {
+        const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(text)}`;
+        const r = await fetchWithTimeout(
+          url,
+          {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Referer: 'https://translate.google.com/'
+            }
+          },
+          timeoutMs
+        );
+        if (!r.ok) throw new Error(`Google Online TTS HTTP ${r.status}`);
+        const b = Buffer.from(await r.arrayBuffer());
+        if (b.length < 100) throw new Error('Empty MP3 chunk');
+        return b;
+      })
+    );
+
+    const combined = Buffer.concat(buffers);
+    if (combined.length < 200) {
+      return { ok: false, status: 502, error: 'Google Online TTS trả về file rỗng' };
+    }
+    return { ok: true, buf: combined, mime: 'audio/mpeg', model: 'google-online-tts', provider: 'google-online' };
+  } catch (err) {
+    return { ok: false, status: 502, error: err?.message || 'Google Online TTS lỗi' };
+  }
+}
+
 async function synthesizeOpenAITTS(cleanText, openaiKey, timeoutMs = 10000) {
   try {
     const r = await fetchWithTimeout(
@@ -768,7 +879,7 @@ async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs 
   return { ok: false, status: 502, error: lastErr };
 }
 
-/** Multi-provider HD TTS failover: Gemini Keys Pool -> ElevenLabs Flash v2.5 (Free 10k/mo) -> OpenAI TTS */
+/** Multi-provider HD TTS failover: Fish Audio (Free Primary) -> ElevenLabs (Free Primary) -> Gemini Pool -> OpenAI -> Zero-Key Google Online Bilingual */
 async function synthesizeBestTTS(text, { userKey = '', voiceName = 'Aoede', timeoutMs = 12000 } = {}) {
   const cleanText = String(text || '').trim().slice(0, 320);
   if (!cleanText) return { ok: false, status: 400, error: 'Thiếu văn bản cần đọc' };
@@ -779,9 +890,39 @@ async function synthesizeBestTTS(text, { userKey = '', voiceName = 'Aoede', time
     return { ok: true, ...ttsCache.get(cacheKey), cached: true };
   }
 
-  let lastResult = { ok: false, status: 502, error: 'Chưa có key TTS nào được cấu hình' };
+  const saveTtsCache = (entry) => {
+    if (ttsCache.size >= MAX_TTS_CACHE) {
+      const firstKey = ttsCache.keys().next().value;
+      if (firstKey) ttsCache.delete(firstKey);
+    }
+    ttsCache.set(cacheKey, entry);
+  };
 
-  // 1. Try all configured Google Gemini keys (rotates automatically on 429!)
+  let lastResult = { ok: false, status: 502, error: 'Chưa tạo được giọng AI' };
+
+  // 1. Primary (when configured): Fish Audio S3-Pro-Free (100% FREE, NO card, ultra-natural VI + ZH tones!)
+  const fishKey = getFishKey();
+  if (fishKey) {
+    const fishRes = await synthesizeFishAudioTTS(cleanText, fishKey, 11000);
+    if (fishRes.ok) {
+      saveTtsCache(fishRes);
+      return fishRes;
+    }
+    lastResult = fishRes;
+  }
+
+  // 2. Primary/Backup: ElevenLabs Flash v2.5 (FREE 10,000 chars/month, NO card, 75ms VI + ZH!)
+  const elevenKey = getElevenLabsKey();
+  if (elevenKey) {
+    const elRes = await synthesizeElevenLabsTTS(cleanText, elevenKey, 10000);
+    if (elRes.ok) {
+      saveTtsCache(elRes);
+      return elRes;
+    }
+    lastResult = elRes;
+  }
+
+  // 3. Google Gemini HD (Aoede) — rotates automatically across all configured Gemini keys!
   const geminiKeys = getGeminiKeys(userKey);
   for (const gKey of geminiKeys) {
     const res = await synthesizeGeminiTTS(cleanText, gKey, voice, timeoutMs);
@@ -789,34 +930,22 @@ async function synthesizeBestTTS(text, { userKey = '', voiceName = 'Aoede', time
     lastResult = res;
   }
 
-  // 2. Automatic Backup #1: ElevenLabs Flash v2.5 (FREE 10,000 chars/month, native VI + ZH!)
-  const elevenKey = getElevenLabsKey();
-  if (elevenKey) {
-    const elRes = await synthesizeElevenLabsTTS(cleanText, elevenKey, 10000);
-    if (elRes.ok) {
-      if (ttsCache.size >= MAX_TTS_CACHE) {
-        const firstKey = ttsCache.keys().next().value;
-        if (firstKey) ttsCache.delete(firstKey);
-      }
-      ttsCache.set(cacheKey, elRes);
-      return elRes;
-    }
-    lastResult = elRes;
-  }
-
-  // 3. Automatic Backup #2: OpenAI TTS (nova)
+  // 4. OpenAI TTS (nova)
   const openaiKey = getOpenAIKey();
   if (openaiKey) {
     const oaRes = await synthesizeOpenAITTS(cleanText, openaiKey, 10000);
     if (oaRes.ok) {
-      if (ttsCache.size >= MAX_TTS_CACHE) {
-        const firstKey = ttsCache.keys().next().value;
-        if (firstKey) ttsCache.delete(firstKey);
-      }
-      ttsCache.set(cacheKey, oaRes);
+      saveTtsCache(oaRes);
       return oaRes;
     }
     lastResult = oaRes;
+  }
+
+  // 5. Automatic ZERO-KEY safety net: Google Online Bilingual Voice (smooth online VI + ZH MP3, never drops to offline robot!)
+  const gOnline = await synthesizeGoogleTranslateTTS(cleanText, 6000);
+  if (gOnline.ok) {
+    saveTtsCache(gOnline);
+    return gOnline;
   }
 
   return lastResult;
@@ -825,17 +954,20 @@ async function synthesizeBestTTS(text, { userKey = '', voiceName = 'Aoede', time
 app.get('/api/ai-status', (req, res) => {
   const geminiKeys = getGeminiKeys();
   const groq = Boolean(getGroqKey());
+  const fish = Boolean(getFishKey());
   const elevenlabs = Boolean(getElevenLabsKey());
   const openai = Boolean(getOpenAIKey());
   res.json({
     configured: geminiKeys.length > 0 || groq || openai,
     model: cachedWorkingModel,
-    ttsModel: cachedWorkingTtsModel,
+    ttsModel: fish ? 'fish:s3-pro-free' : elevenlabs ? 'elevenlabs:eleven_flash_v2_5' : cachedWorkingTtsModel,
     providers: {
       geminiKeys: geminiKeys.length,
       groq,
+      fish,
       elevenlabs,
-      openai
+      openai,
+      googleOnlineFallback: true
     }
   });
 });
@@ -847,8 +979,10 @@ app.get('/api/ai-diag', async (req, res) => {
   const providers = {
     geminiKeys: geminiKeys.length,
     groq: Boolean(getGroqKey()),
+    fish: Boolean(getFishKey()),
     elevenlabs: Boolean(getElevenLabsKey()),
-    openai: Boolean(getOpenAIKey())
+    openai: Boolean(getOpenAIKey()),
+    googleOnlineFallback: true
   };
   if (!apiKey) return res.json({ configured: providers.groq || providers.openai, providers });
 
@@ -923,11 +1057,9 @@ app.get('/api/ai-diag', async (req, res) => {
   res.json({ configured: true, providers, results });
 });
 
-// HD HUMAN NEURAL MULTILINGUAL VOICE TTS ENDPOINT (Gemini Aoede -> ElevenLabs Flash v2.5 -> OpenAI Nova)
+// HD HUMAN NEURAL MULTILINGUAL VOICE TTS ENDPOINT (Fish Audio -> ElevenLabs -> Gemini -> OpenAI -> Zero-Key Google Online)
 app.post('/api/tts', async (req, res) => {
   const { text = '', voice = 'Aoede', userKey = '' } = req.body || {};
-  const hasAny = getGeminiKeys(userKey).length > 0 || Boolean(getElevenLabsKey()) || Boolean(getOpenAIKey());
-  if (!hasAny) return res.status(400).json({ error: 'Chưa cấu hình GEMINI_API_KEY / ELEVENLABS_API_KEY' });
   const cleanText = String(text || '').trim().slice(0, 320);
   if (!cleanText) return res.status(400).json({ error: 'Thiếu văn bản cần đọc' });
 

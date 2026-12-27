@@ -1394,10 +1394,14 @@ export const AITutorView: React.FC<Props> = ({
                         ? '⚠️ AI TTS tạm hết lượt/phút (đang dùng giọng máy dự phòng)'
                         : '⚠️ Tạm dùng giọng máy dự phòng (mạng phản hồi chậm)'}
                     </span>
+                  ) : voiceFallbackReason === 'fish' ? (
+                    <span className="text-emerald-300">✨ Giọng Fish Audio HD (Chính)</span>
                   ) : voiceFallbackReason === 'elevenlabs' ? (
-                    <span className="text-emerald-300">✨ Giọng ElevenLabs HD (Dự phòng)</span>
+                    <span className="text-emerald-300">✨ Giọng ElevenLabs HD</span>
                   ) : voiceFallbackReason === 'openai' ? (
-                    <span className="text-emerald-300">✨ Giọng OpenAI HD (Dự phòng)</span>
+                    <span className="text-emerald-300">✨ Giọng OpenAI HD</span>
+                  ) : voiceFallbackReason === 'google-online' ? (
+                    <span className="text-cyan-300">🔊 Giọng Google Online (Song ngữ không giới hạn)</span>
                   ) : (
                     <span className="text-emerald-300">✨ Giọng Google HD (Aoede)</span>
                   )}
