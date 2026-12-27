@@ -527,12 +527,12 @@ async function synthesizeElevenLabsTTS(cleanText, elevenKey, timeoutMs = 11000) 
 
   let lastErr = 'ElevenLabs TTS lỗi';
   for (const voiceId of voiceIds) {
-    // Try eleven_turbo_v2_5 with learner-friendly speed (0.82) for accurate VI + ZH pronunciation
+    // Try eleven_turbo_v2_5 with natural crisp pace (0.95) for accurate VI + ZH pronunciation
     const attempts = [
       {
         text: cleanText,
         model_id: 'eleven_turbo_v2_5',
-        voice_settings: { stability: 0.62, similarity_boost: 0.78, style: 0.0, use_speaker_boost: true, speed: 0.82 }
+        voice_settings: { stability: 0.6, similarity_boost: 0.78, style: 0.0, use_speaker_boost: true, speed: 0.95 }
       },
       {
         text: cleanText,
@@ -626,6 +626,25 @@ async function synthesizeFishAudioTTS(cleanText, fishKey, timeoutMs = 11000) {
   return { ok: false, status: 502, error: lastErr };
 }
 
+/** Strip ID3v2 / ID3v1 tags from an MP3 buffer so stitched bilingual chunks play cleanly & fire onended on Safari */
+function stripMp3Id3(buf) {
+  let start = 0;
+  let end = buf.length;
+  // Strip leading ID3v2 header
+  if (buf.length >= 10 && buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
+    const tagSize =
+      ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
+    const hasFooter = (buf[5] & 0x10) !== 0;
+    const candidate = 10 + tagSize + (hasFooter ? 10 : 0);
+    if (candidate < end) start = candidate;
+  }
+  // Strip trailing ID3v1 128-byte tag
+  if (end - start > 128 && buf[end - 128] === 0x54 && buf[end - 127] === 0x41 && buf[end - 126] === 0x47) {
+    end -= 128;
+  }
+  return buf.subarray(start, end);
+}
+
 /** Zero-key bilingual Google Online Voice (splits Vietnamese & Mandarin Chinese cleanly into 1 MP3!) */
 async function synthesizeGoogleTranslateTTS(cleanText, timeoutMs = 6000) {
   try {
@@ -669,7 +688,7 @@ async function synthesizeGoogleTranslateTTS(cleanText, timeoutMs = 6000) {
         if (!r.ok) throw new Error(`Google Online TTS HTTP ${r.status}`);
         const b = Buffer.from(await r.arrayBuffer());
         if (b.length < 100) throw new Error('Empty MP3 chunk');
-        return b;
+        return stripMp3Id3(b);
       })
     );
 

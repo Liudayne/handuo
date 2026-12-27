@@ -27,7 +27,12 @@ import {
   stopSpeaking,
   TutorVoiceProvider
 } from '../utils/audio';
-import { RecordedVoiceClip, startVoiceRecording, VoiceRecorderController } from '../utils/voiceRecorder';
+import {
+  prewarmMicAccess,
+  RecordedVoiceClip,
+  startVoiceRecording,
+  VoiceRecorderController
+} from '../utils/voiceRecorder';
 
 async function fetchWithClientTimeout(url: string, options: RequestInit, timeoutMs = 22000): Promise<Response> {
   const controller = new AbortController();
@@ -750,18 +755,7 @@ export const AITutorView: React.FC<Props> = ({
 
       if (liveCallOpenRef.current) {
         setCallPhase('speaking');
-        const afterSpeak = () => {
-          if (liveCallOpenRef.current) {
-            if (autoSendSilenceRef.current) {
-              // 480ms cooldown after loudspeaker ends so mic never picks up speaker echo!
-              window.setTimeout(() => {
-                if (liveCallOpenRef.current) beginMic(true);
-              }, 480);
-            } else {
-              setCallPhase('paused');
-            }
-          }
-        };
+        const afterSpeak = () => reopenMicAfterSpeak();
 
         if (data.audioBase64) {
           setTtsLoading(false);
@@ -792,8 +786,21 @@ export const AITutorView: React.FC<Props> = ({
     }
   };
 
+  const reopenMicAfterSpeak = () => {
+    if (!liveCallOpenRef.current) return;
+    if (autoSendSilenceRef.current) {
+      // Short 380ms cooldown after loudspeaker ends so mic never picks up echo, then auto-open mic!
+      window.setTimeout(() => {
+        if (liveCallOpenRef.current) beginMic(true);
+      }, 380);
+    } else {
+      setCallPhase('paused');
+    }
+  };
+
   const startLiveCall = () => {
     primeSpeech();
+    prewarmMicAccess();
     setLiveCallOpen(true);
     liveCallOpenRef.current = true;
     setErrorMsg(null);
@@ -810,13 +817,7 @@ export const AITutorView: React.FC<Props> = ({
         setVoiceSource(src);
         setVoiceFallbackReason(reason || null);
       },
-      onEnd: () => {
-        if (liveCallOpenRef.current) {
-          window.setTimeout(() => {
-            if (liveCallOpenRef.current) beginMic(true);
-          }, 480);
-        }
-      }
+      onEnd: () => reopenMicAfterSpeak()
     });
   };
 
@@ -836,6 +837,7 @@ export const AITutorView: React.FC<Props> = ({
 
   const handleOrbTap = () => {
     primeSpeech();
+    prewarmMicAccess();
     if (callPhase === 'listening') {
       recorderRef.current?.stopNow();
     } else if (callPhase === 'speaking') {
@@ -1417,7 +1419,7 @@ export const AITutorView: React.FC<Props> = ({
                   ) : voiceFallbackReason === 'fish' ? (
                     <span className="text-emerald-300">✨ Giọng Fish Audio HD</span>
                   ) : voiceFallbackReason === 'elevenlabs' ? (
-                    <span className="text-emerald-300">🎙️ ElevenLabs Turbo v2.5 (Chậm rõ)</span>
+                    <span className="text-emerald-300">🎙️ ElevenLabs Turbo v2.5</span>
                   ) : voiceFallbackReason === 'openai' ? (
                     <span className="text-emerald-300">✨ Giọng OpenAI HD</span>
                   ) : voiceFallbackReason === 'google-online' ? (
@@ -1432,7 +1434,7 @@ export const AITutorView: React.FC<Props> = ({
                   {(
                     [
                       { id: 'native' as const, label: '🎯 Chuẩn Việt–Trung' },
-                      { id: 'elevenlabs' as const, label: '🎙️ ElevenLabs chậm' },
+                      { id: 'elevenlabs' as const, label: '🎙️ ElevenLabs v2.5' },
                       { id: 'ai-hd' as const, label: '✨ Fish / Gemini HD' }
                     ] as const
                   ).map((opt) => (
@@ -1447,8 +1449,9 @@ export const AITutorView: React.FC<Props> = ({
                         } catch {
                           // ignore
                         }
-                        // Immediately sample the current reply in the newly picked voice!
+                        // Immediately sample the current reply in the newly picked voice, then auto-open mic!
                         primeSpeech();
+                        prewarmMicAccess();
                         recorderRef.current?.cancel();
                         setCallPhase('speaking');
                         speakChinese(liveReply.spokenReply || liveReply.cn, {
@@ -1460,9 +1463,7 @@ export const AITutorView: React.FC<Props> = ({
                             setVoiceSource(src);
                             setVoiceFallbackReason(reason || null);
                           },
-                          onEnd: () => {
-                            if (liveCallOpenRef.current) setCallPhase('paused');
-                          }
+                          onEnd: () => reopenMicAfterSpeak()
                         });
                       }}
                       className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border transition ${
@@ -1586,9 +1587,7 @@ export const AITutorView: React.FC<Props> = ({
                           setVoiceSource(src);
                           setVoiceFallbackReason(reason || null);
                         },
-                        onEnd: () => {
-                          if (liveCallOpenRef.current) setCallPhase('paused');
-                        }
+                        onEnd: () => reopenMicAfterSpeak()
                       });
                     }}
                     className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white shrink-0"
@@ -1645,9 +1644,7 @@ export const AITutorView: React.FC<Props> = ({
                     setVoiceSource(src);
                     setVoiceFallbackReason(reason || null);
                   },
-                  onEnd: () => {
-                    if (liveCallOpenRef.current) setCallPhase('paused');
-                  }
+                  onEnd: () => reopenMicAfterSpeak()
                 });
               }}
               className="flex flex-col items-center gap-1 px-3 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-bold min-w-[74px]"

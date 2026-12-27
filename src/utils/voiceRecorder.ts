@@ -14,6 +14,28 @@ export interface VoiceRecorderController {
   cancel: () => void;
 }
 
+// Reuse ONE gesture-unlocked AudioContext across hands-free turns so iOS Safari NEVER suspends auto-reopened mic!
+let sharedMicCtx: AudioContext | null = null;
+
+function getSharedMicAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AC =
+    window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return null;
+  if (!sharedMicCtx || sharedMicCtx.state === 'closed') {
+    sharedMicCtx = new AC();
+  }
+  if (sharedMicCtx.state === 'suspended') {
+    sharedMicCtx.resume().catch(() => {});
+  }
+  return sharedMicCtx;
+}
+
+/** Call synchronously inside a user tap (e.g. 📞 Gọi) so the shared AudioContext stays gesture-unlocked without interrupting playback */
+export function prewarmMicAccess() {
+  getSharedMicAudioContext();
+}
+
 function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number): Int16Array {
   let totalLen = 0;
   for (const c of chunks) totalLen += c.length;
@@ -131,14 +153,12 @@ export async function startVoiceRecording(options: {
     return null;
   }
 
-  const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AC) {
+  const audioCtx = getSharedMicAudioContext();
+  if (!audioCtx) {
     stream.getTracks().forEach((t) => t.stop());
     options.onError('Thiết bị không hỗ trợ Web Audio.');
     return null;
   }
-
-  const audioCtx = new AC();
   if (audioCtx.state === 'suspended') {
     await audioCtx.resume().catch(() => {});
   }
@@ -172,7 +192,8 @@ export async function startVoiceRecording(options: {
       // ignore
     }
 
-    // Release mic immediately so iPhone switches audio route back to loudspeaker!
+    // Release mic tracks immediately so iPhone switches audio route back to loudspeaker,
+    // while keeping sharedMicCtx alive & gesture-unlocked for the next hands-free turn!
     stream.getTracks().forEach((t) => {
       try {
         t.stop();
@@ -181,7 +202,6 @@ export async function startVoiceRecording(options: {
       }
     });
     const sampleRate = audioCtx.sampleRate || 48000;
-    audioCtx.close().catch(() => {});
 
     if (reason === 'cancel') {
       options.onFinished(null, 'cancel');

@@ -36,18 +36,18 @@ export function getGlobalSpeechRate(): number {
 export type TutorVoiceProvider = 'native' | 'elevenlabs' | 'ai-hd';
 
 function mapHdPlaybackRate(slow?: boolean, customRate?: number, bilingual?: boolean): number {
-  if (slow) return 0.72;
+  if (slow) return bilingual ? 0.80 : 0.76;
   const r = customRate ?? globalSpeechRate;
   if (bilingual) {
-    // Respect beginner speed button on top bar so Tiểu Mạn never talks too fast!
-    if (r <= 0.6) return 0.82;
-    if (r <= 0.8) return 0.90;
-    return 1.0;
+    // Natural crisp conversational speed (no double-slowdown!)
+    if (r <= 0.6) return 0.90;
+    if (r <= 0.8) return 1.0;
+    return 1.08;
   }
-  // Pure Mandarin playback: extra clear for tone recognition
-  if (r <= 0.6) return 0.75;
-  if (r <= 0.8) return 0.85;
-  return 0.98;
+  // Pure Mandarin playback: clear tone recognition without dragging
+  if (r <= 0.6) return 0.84;
+  if (r <= 0.8) return 0.94;
+  return 1.02;
 }
 
 function pickChineseVoice(): SpeechSynthesisVoice | null {
@@ -204,6 +204,8 @@ function playObjectUrlOnSharedAudio(
     window.clearTimeout(safetyTimer);
     el.onended = null;
     el.onerror = null;
+    el.onloadedmetadata = null;
+    el.ontimeupdate = null;
   };
 
   const doneOk = () => {
@@ -236,7 +238,22 @@ function playObjectUrlOnSharedAudio(
     el.playbackRate = playbackRate;
     el.onended = doneOk;
     el.onerror = doneErr;
-    safetyTimer = window.setTimeout(doneOk, 24000);
+    // Tighten safety timer dynamically to actual audio duration so auto-mic NEVER stalls if Safari misses onended!
+    el.onloadedmetadata = () => {
+      if (finished || seq !== speakSeq) return;
+      if (Number.isFinite(el.duration) && el.duration > 0.2) {
+        window.clearTimeout(safetyTimer);
+        const exactMs = Math.ceil((el.duration / Math.max(0.5, playbackRate)) * 1000) + 1400;
+        safetyTimer = window.setTimeout(doneOk, Math.min(28000, Math.max(2000, exactMs)));
+      }
+    };
+    el.ontimeupdate = () => {
+      if (finished || seq !== speakSeq) return;
+      if (Number.isFinite(el.duration) && el.duration > 0.2 && el.currentTime >= el.duration - 0.06 && el.paused) {
+        doneOk();
+      }
+    };
+    safetyTimer = window.setTimeout(doneOk, 22000);
 
     const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
@@ -460,6 +477,8 @@ export function stopSpeaking() {
     try {
       sharedAudio.onended = null;
       sharedAudio.onerror = null;
+      sharedAudio.onloadedmetadata = null;
+      sharedAudio.ontimeupdate = null;
       sharedAudio.pause();
       sharedAudio.currentTime = 0;
     } catch {
