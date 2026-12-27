@@ -97,7 +97,7 @@ export const FlashcardView: React.FC<Props> = ({
           <div>
             <h1 className="text-2xl font-extrabold flex items-center gap-2">
               <BookOpen className="w-6 h-6 text-emerald-500" />
-              Flashcard SRS & Kho Từ HSK 1–6
+              Ôn tập Flashcard SRS · HSK 3.0 (Cấp 1–9)
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               Tổng {allWords.length} từ · Cần ôn hôm nay:{' '}
@@ -125,12 +125,13 @@ export const FlashcardView: React.FC<Props> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 0, label: 'Tất cả' },
-            { id: 1, label: 'HSK 1' },
-            { id: 2, label: 'HSK 2' },
-            { id: 3, label: 'HSK 3' },
-            { id: 4, label: 'HSK 4' },
-            { id: 5, label: 'HSK 5' },
-            { id: 6, label: 'HSK 6' },
+            { id: 1, label: 'Cấp 1' },
+            { id: 2, label: 'Cấp 2' },
+            { id: 3, label: 'Cấp 3' },
+            { id: 4, label: 'Cấp 4' },
+            { id: 5, label: 'Cấp 5' },
+            { id: 6, label: 'Cấp 6' },
+            { id: 7, label: 'Cấp 7–9' },
             { id: -1, label: `Của riêng (${profile.customWords.length})` }
           ].map((tab) => (
             <button
@@ -140,10 +141,10 @@ export const FlashcardView: React.FC<Props> = ({
                 setCardCursor(0);
                 setFlipped(false);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border ${
                 selectedLevel === tab.id
-                  ? 'bg-emerald-500 text-white shadow'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  ? 'bg-[#d61f26] text-white border-transparent shadow-sm'
+                  : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29] text-slate-600 dark:text-slate-300 hover:border-[#d61f26]/40'
               }`}
             >
               {tab.label}

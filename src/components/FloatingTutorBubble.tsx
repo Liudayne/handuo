@@ -1,20 +1,29 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AITutorView } from './AITutorView';
 
 interface Props {
   userName: string;
   soundEnabled: boolean;
   onEarnXP: (xp: number, text?: string) => void;
+  openTrigger?: number;
 }
 
 export const FloatingTutorBubble: React.FC<Props> = ({
   userName,
   soundEnabled,
-  onEarnXP
+  onEarnXP,
+  openTrigger = 0
 }) => {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
+
+  useEffect(() => {
+    if (openTrigger > 0) {
+      setHasOpened(true);
+      setOpen(true);
+    }
+  }, [openTrigger]);
 
   const openAssistant = () => {
     setHasOpened(true);
@@ -42,8 +51,8 @@ export const FloatingTutorBubble: React.FC<Props> = ({
           <div
             className={
               expanded
-                ? 'relative z-10 w-full max-w-5xl max-h-[94vh] overflow-y-auto bg-[#faf8f4] dark:bg-[#0f1419] rounded-3xl border-2 border-emerald-400/70 shadow-2xl p-3 sm:p-5 animate-pop'
-                : 'relative w-full h-full shadow-2xl rounded-3xl overflow-hidden border-2 border-emerald-400/70 bg-white dark:bg-slate-900 flex flex-col animate-pop'
+                ? 'relative z-10 w-full max-w-5xl max-h-[94vh] overflow-y-auto bg-[#faf8f3] dark:bg-[#121110] rounded-3xl border-2 border-[#d61f26]/60 shadow-2xl p-3 sm:p-5 animate-pop'
+                : 'relative w-full h-full shadow-2xl rounded-3xl overflow-hidden border-2 border-[#d61f26]/60 bg-white dark:bg-[#1c1a18] flex flex-col animate-pop'
             }
           >
             <AITutorView
@@ -59,20 +68,20 @@ export const FloatingTutorBubble: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Standalone Floating AI Button outside on every screen */}
+      {/* Standalone Floating AI Button outside on every screen (XieHanzi warm crimson accent) */}
       {!open && (
         <button
           onClick={openAssistant}
-          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 group flex items-center gap-2 bg-white dark:bg-slate-900 border-2 border-emerald-400 rounded-full pl-1.5 pr-3.5 py-1.5 shadow-xl hover:shadow-emerald-500/25 hover:scale-105 active:scale-95 transition"
-          title="Mở Gia sư Tiểu Mạn AI (Chat · Nhập vai · Nói bằng giọng)"
+          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 group flex items-center gap-2 bg-white dark:bg-[#1c1a18] border-2 border-[#d61f26] rounded-full pl-1.5 pr-3.5 py-1.5 shadow-xl hover:scale-105 active:scale-95 transition"
+          title="Mở Gia sư Tiểu Mạn AI (Song ngữ Việt–Trung · Giọng thật Google HD)"
         >
-          <span className="relative w-10 h-10 rounded-full bg-gradient-to-br from-rose-400 to-amber-400 flex items-center justify-center text-xl shadow-inner">
+          <span className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#d61f26] to-amber-500 flex items-center justify-center text-xl shadow-inner">
             👩🏻‍🏫
-            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900" />
+            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-[#1c1a18]" />
           </span>
           <div className="text-left leading-tight">
-            <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">Tiểu Mạn AI</div>
-            <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Hỏi & Nói chuyện</div>
+            <div className="text-xs font-extrabold text-[#1f1d1a] dark:text-white">Tiểu Mạn AI</div>
+            <div className="text-[10px] font-bold text-[#d61f26] dark:text-rose-400">Hỏi & Nói chuyện</div>
           </div>
         </button>
       )}

@@ -1,4 +1,4 @@
-export type HSKLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type HSKLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface VocabExample {
   cn: string;
@@ -28,6 +28,13 @@ export interface LessonNode {
   wordIds: string[];
   kind: 'pinyin' | 'vocab' | 'dialogue' | 'boss';
   dialogueId?: string;
+  sampleCn?: string;
+  samplePinyin?: string;
+  context?: string;
+  outcomes?: string[];
+  cultureTip?: string;
+  grammarIds?: string[];
+  estimatedMins?: number;
 }
 
 export interface CurriculumUnit {
@@ -98,7 +105,7 @@ export interface UserProfile {
   speechRate: number; // 0.55 (rất chậm), 0.72 (vừa học), 0.95 (tự nhiên)
 }
 
-export type AppTab = 'path' | 'flashcards' | 'writing' | 'tones' | 'dialogues' | 'duo';
+export type AppTab = 'path' | 'dictionary' | 'practice' | 'exam' | 'flashcards' | 'duo';
 
 export interface DuoQuestion {
   id: string;

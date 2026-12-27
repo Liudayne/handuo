@@ -901,22 +901,22 @@ export const AITutorView: React.FC<Props> = ({
                     : 'text-slate-500'
                 }`}
               >
-                🎯 Nhập vai nhiệm vụ (XieHanzi)
+                🎯 Nhập vai nhiệm vụ
               </button>
             </div>
 
-            <div className="flex items-center gap-1">
-              {([1, 2, 3, 4, 5, 6] as HSKLevel[]).map((lv) => (
+            <div className="flex flex-wrap items-center gap-1">
+              {([1, 2, 3, 4, 5, 6, 7] as HSKLevel[]).map((lv) => (
                 <button
                   key={lv}
                   onClick={() => setLevel(lv)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
                     level === lv
-                      ? 'bg-emerald-500 text-white'
+                      ? 'bg-[#d61f26] text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                   }`}
                 >
-                  HSK{lv}
+                  {lv === 7 ? 'Cấp 7–9' : `Cấp ${lv}`}
                 </button>
               ))}
             </div>

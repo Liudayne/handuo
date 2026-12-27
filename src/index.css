@@ -7,27 +7,40 @@
     font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
   }
+  body {
+    background-color: #faf8f3;
+    color: #1f1d1a;
+  }
+  .dark body {
+    background-color: #121110;
+    color: #f4f1ea;
+  }
 }
 
 .font-hanzi {
   font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
 
-/* Tactile Duolingo-style 3D pressable buttons */
+/* Warm XieHanzi-inspired tactile buttons (crimson primary + warm sand secondary) */
 .btn-duo {
-  @apply font-bold rounded-2xl transition-all duration-100 active:translate-y-[3px] select-none;
+  @apply font-bold rounded-2xl transition-all duration-150 active:scale-[0.98] select-none;
 }
 .btn-duo-primary {
-  @apply btn-duo bg-emerald-500 hover:bg-emerald-400 text-white border-b-4 border-emerald-700 active:border-b-0;
+  @apply btn-duo bg-[#d61f26] hover:bg-[#bf1920] text-white shadow-sm;
 }
 .btn-duo-secondary {
-  @apply btn-duo bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 border-2 border-slate-200 dark:border-slate-700 border-b-4 active:border-b-2;
+  @apply btn-duo bg-white dark:bg-[#1f1d1a] hover:bg-[#f4efe6] dark:hover:bg-[#2a2723] text-[#1f1d1a] dark:text-[#f4f1ea] border border-[#e5ddd0] dark:border-[#322e29];
 }
 .btn-duo-amber {
-  @apply btn-duo bg-amber-400 hover:bg-amber-300 text-amber-950 border-b-4 border-amber-600 active:border-b-0;
+  @apply btn-duo bg-amber-400 hover:bg-amber-300 text-amber-950;
 }
 .btn-duo-danger {
-  @apply btn-duo bg-rose-500 hover:bg-rose-400 text-white border-b-4 border-rose-700 active:border-b-0;
+  @apply btn-duo bg-rose-600 hover:bg-rose-500 text-white;
+}
+
+/* Warm cream surface cards */
+.xh-card {
+  @apply bg-white dark:bg-[#1c1a18] border border-[#e9e2d6] dark:border-[#2e2a26] rounded-2xl shadow-[0_1px_3px_rgba(31,29,26,0.04)];
 }
 
 /* 3D Flashcard Flip */
@@ -47,19 +60,19 @@
 /* Mi-zi-ge (Chinese rice grid) background for stroke writing */
 .mizige-grid {
   background-image:
-    linear-gradient(to right, rgba(239, 68, 68, 0.18) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(239, 68, 68, 0.18) 1px, transparent 1px),
-    linear-gradient(45deg, transparent 49.5%, rgba(239, 68, 68, 0.13) 49.5%, rgba(239, 68, 68, 0.13) 50.5%, transparent 50.5%),
-    linear-gradient(-45deg, transparent 49.5%, rgba(239, 68, 68, 0.13) 49.5%, rgba(239, 68, 68, 0.13) 50.5%, transparent 50.5%);
+    linear-gradient(to right, rgba(214, 31, 38, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(214, 31, 38, 0.16) 1px, transparent 1px),
+    linear-gradient(45deg, transparent 49.5%, rgba(214, 31, 38, 0.11) 49.5%, rgba(214, 31, 38, 0.11) 50.5%, transparent 50.5%),
+    linear-gradient(-45deg, transparent 49.5%, rgba(214, 31, 38, 0.11) 49.5%, rgba(214, 31, 38, 0.11) 50.5%, transparent 50.5%);
   background-size: 50% 50%, 50% 50%, 100% 100%, 100% 100%;
   background-position: 0 0, 0 0, center, center;
 }
 
-/* Tone colors (Standard Pleco/Duolingo-inspired color scheme) */
-.tone-1 { color: #ef4444; } /* Red - flat high ā */
-.tone-2 { color: #10b981; } /* Emerald - rising á */
-.tone-3 { color: #3b82f6; } /* Blue - dipping ǎ */
-.tone-4 { color: #a855f7; } /* Purple - falling à */
+/* Tone colors (Standard Pleco/XieHanzi-inspired color scheme) */
+.tone-1 { color: #dc2626; } /* Red - flat high ā */
+.tone-2 { color: #059669; } /* Emerald - rising á */
+.tone-3 { color: #2563eb; } /* Blue - dipping ǎ */
+.tone-4 { color: #9333ea; } /* Purple - falling à */
 .tone-5 { color: #64748b; } /* Neutral slate */
 
 .dark .tone-1 { color: #f87171; }
@@ -80,10 +93,9 @@
 }
 
 @keyframes pop {
-  0% { transform: scale(0.92); opacity: 0; }
-  70% { transform: scale(1.03); }
+  0% { transform: scale(0.95); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
 }
 .animate-pop {
-  animation: pop 0.28s ease-out forwards;
+  animation: pop 0.22s ease-out forwards;
 }
