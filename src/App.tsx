@@ -35,6 +35,7 @@ export default function App() {
     firebaseConfigured,
     firebaseAuth,
     authUser,
+    authChecked,
     cloudSyncStatus,
     manualCloudSync,
     earnXP,
@@ -47,6 +48,14 @@ export default function App() {
     recordDuoMatch,
     updateSettings
   } = useAppStore();
+
+  const [guestTrial, setGuestTrial] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('handuo_guest_trial') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [initialRoomCode] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -73,6 +82,24 @@ export default function App() {
   useEffect(() => {
     setNameDraft(profile.name);
   }, [profile.name]);
+
+  // First-visit welcome prompt: let new learners sign in OR choose "Học với tư cách khách (Trial)" once
+  useEffect(() => {
+    if (!authChecked) return;
+    if (!authUser && !guestTrial && !initialRoomCode && !initialSquadCode) {
+      setShowAuthModal(true);
+    }
+  }, [authChecked, authUser, guestTrial, initialRoomCode, initialSquadCode]);
+
+  const handleContinueAsGuest = () => {
+    try {
+      localStorage.setItem('handuo_guest_trial', '1');
+    } catch {
+      // ignore
+    }
+    setGuestTrial(true);
+    setShowAuthModal(false);
+  };
 
   // HànDuo original navigation pillars (Floating Pill Dock)
   const navItems: Array<{ id: AppTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
@@ -107,26 +134,26 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f4f8f7] dark:bg-[#0c1212] text-[#132220] dark:text-[#ecf3f1]">
+    <div className="min-h-screen flex flex-col overflow-x-clip bg-[#f4f8f7] dark:bg-[#0c1212] text-[#132220] dark:text-[#ecf3f1]">
       {/* ==================== HÀNDUO SIGNATURE TOP BAR WITH FLOATING PILL DOCK ==================== */}
-      <header className="sticky top-0 z-30 bg-[#f4f8f7]/90 dark:bg-[#0c1212]/90 backdrop-blur-md border-b border-[#dce8e4] dark:border-[#1d2c2b]">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-[#f4f8f7]/95 dark:bg-[#0c1212]/95 backdrop-blur-md border-b border-[#dce8e4] dark:border-[#1d2c2b]">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0">
           {/* Left: Jade Porcelain Emblem */}
           <button
             onClick={() => setActiveTab('path')}
-            className="flex items-center gap-2.5 shrink-0 group"
+            className="flex items-center gap-2 sm:gap-2.5 shrink-0 min-w-0 group"
           >
-            <div className="w-10 h-10 rounded-2xl overflow-hidden border-2 border-[#0f766e] shadow-md shadow-teal-900/15 group-hover:rotate-[-4deg] transition shrink-0 bg-white">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl overflow-hidden border-2 border-[#0f766e] shadow-md shadow-teal-900/15 group-hover:rotate-[-4deg] transition shrink-0 bg-white">
               <img src="/mascot-192.png" alt="HànDuo Mascot" className="w-full h-full object-cover object-top" />
             </div>
             <div className="text-left leading-none">
-              <div className="text-lg font-black tracking-tight text-[#132220] dark:text-white flex items-center gap-1.5">
+              <div className="text-base sm:text-lg font-black tracking-tight text-[#132220] dark:text-white flex items-center gap-1 sm:gap-1.5">
                 <span>HànDuo</span>
-                <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-teal-100 dark:bg-teal-950 text-[#0f766e] dark:text-teal-300">
+                <span className="text-[9px] sm:text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-teal-100 dark:bg-teal-950 text-[#0f766e] dark:text-teal-300">
                   3.0
                 </span>
               </div>
-              <div className="text-[10px] font-semibold text-slate-400 mt-0.5">汉双 · Học cùng nhau</div>
+              <div className="hidden sm:block text-[10px] font-semibold text-slate-400 mt-0.5">汉双 · Học cùng nhau</div>
             </div>
           </button>
 
@@ -150,30 +177,30 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Compact Stats + Speed + Dark Mode + Avatar */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Right: Compact Stats + Speed + Dark Mode + Single Login/Account Button */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <div
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] text-amber-600 dark:text-amber-400 font-extrabold text-xs"
+              className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] text-amber-600 dark:text-amber-400 font-extrabold text-[11px] sm:text-xs whitespace-nowrap"
               title="Chuỗi ngày học liên tiếp"
             >
-              <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+              <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
               <span>{profile.streak}</span>
             </div>
 
             <div
-              className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] text-teal-700 dark:text-teal-300 font-extrabold text-xs"
+              className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] text-teal-700 dark:text-teal-300 font-extrabold text-xs whitespace-nowrap"
               title="Tổng XP tích lũy"
             >
-              <Zap className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+              <Zap className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
               <span>{profile.xp}</span>
             </div>
 
             <button
               onClick={refillHearts}
-              className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] text-rose-500 font-extrabold text-xs hover:scale-105 transition"
+              className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] text-rose-500 font-extrabold text-xs hover:scale-105 transition whitespace-nowrap"
               title="Bấm để hồi đầy tim miễn phí"
             >
-              <Heart className="w-3.5 h-3.5 fill-rose-500" />
+              <Heart className="w-3.5 h-3.5 fill-rose-500 shrink-0" />
               <span>{profile.hearts}</span>
             </button>
 
@@ -184,7 +211,7 @@ export default function App() {
                 const nextRate = rates[(curIdx + 1) % rates.length];
                 updateSettings({ speechRate: nextRate });
               }}
-              className="px-2.5 py-1.5 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] hover:border-[#0f766e]/50 text-xs font-extrabold text-[#132220] dark:text-slate-200 transition"
+              className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] hover:border-[#0f766e]/50 text-[11px] sm:text-xs font-extrabold text-[#132220] dark:text-slate-200 transition whitespace-nowrap"
               title="Đổi tốc độ đọc tiếng Trung (Chậm 0.55x / Vừa học 0.72x / Bản xứ 0.95x)"
             >
               {(profile.speechRate || 0.72) <= 0.6 ? '🐢 0.55x' : (profile.speechRate || 0.72) <= 0.8 ? '🗣️ 0.72x' : '⚡ 0.95x'}
@@ -200,7 +227,7 @@ export default function App() {
 
             <button
               onClick={() => updateSettings({ darkMode: !profile.darkMode })}
-              className="p-2 rounded-full hover:bg-[#e5f1ee] dark:hover:bg-[#1a2928] text-slate-600 dark:text-slate-300"
+              className="p-1.5 sm:p-2 rounded-full hover:bg-[#e5f1ee] dark:hover:bg-[#1a2928] text-slate-600 dark:text-slate-300 shrink-0"
               title="Giao diện Sáng / Tối"
             >
               {profile.darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
@@ -209,16 +236,16 @@ export default function App() {
             {!authUser ? (
               <button
                 onClick={() => setShowAuthModal(true)}
-                className="px-3 py-1.5 rounded-full bg-[#0f766e] hover:bg-[#115e59] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition"
-                title="Đăng nhập Google hoặc tạo tài khoản để đồng bộ tiến độ"
+                className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#0f766e] hover:bg-[#115e59] text-white text-[11px] sm:text-xs font-extrabold flex items-center gap-1 sm:gap-1.5 shadow-sm transition whitespace-nowrap shrink-0"
+                title={guestTrial ? 'Đang học thử (Khách) · Bấm để Đăng nhập lưu đám mây' : 'Đăng nhập hoặc học với tư cách khách'}
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
                 <span>Đăng nhập</span>
               </button>
             ) : (
               <button
                 onClick={() => setShowAuthModal(true)}
-                className="relative w-9 h-9 rounded-full bg-gradient-to-br from-[#0f766e] to-[#115e59] text-white flex items-center justify-center text-lg shadow-sm hover:scale-105 transition overflow-hidden border-2 border-[#0f766e]"
+                className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-[#0f766e] to-[#115e59] text-white flex items-center justify-center text-sm sm:text-base font-black shadow-sm hover:scale-105 transition overflow-hidden border-2 border-[#0f766e] shrink-0"
                 title={`Tài khoản: ${authUser.displayName || authUser.email}`}
               >
                 {authUser.photoURL ? (
@@ -229,25 +256,17 @@ export default function App() {
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <span>{profile.avatar}</span>
+                  <span>{(authUser.displayName || authUser.email || 'H')[0].toUpperCase()}</span>
                 )}
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-white dark:border-[#0c1212]" />
               </button>
             )}
-
-            <button
-              onClick={() => setShowProfileModal(true)}
-              className="w-9 h-9 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] flex items-center justify-center text-base hover:border-[#0f766e] transition"
-              title={`Cài đặt hồ sơ: ${profile.name}`}
-            >
-              {profile.avatar}
-            </button>
           </div>
         </div>
       </header>
 
       {/* ==================== MAIN CONTENT ==================== */}
-      <main className="flex-1 px-4 pt-6 sm:pt-7">
+      <main className="flex-1 px-3 sm:px-4 pt-5 sm:pt-7 min-w-0">
         {activeTab === 'path' && (
           <LearningPathView
             profile={profile}
@@ -347,10 +366,19 @@ export default function App() {
         />
       )}
 
-      {/* ==================== FIREBASE GOOGLE / EMAIL AUTH MODAL ==================== */}
+      {/* ==================== FIREBASE GOOGLE / EMAIL AUTH & GUEST TRIAL MODAL ==================== */}
       <AuthModal
         open={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
+        onClose={() => {
+          if (!authUser) handleContinueAsGuest();
+          else setShowAuthModal(false);
+        }}
+        onContinueAsGuest={handleContinueAsGuest}
+        onOpenSettings={() => {
+          setShowAuthModal(false);
+          setShowProfileModal(true);
+        }}
+        isGuestTrial={!authUser && guestTrial}
         firebaseConfigured={firebaseConfigured}
         auth={firebaseAuth}
         authUser={authUser}

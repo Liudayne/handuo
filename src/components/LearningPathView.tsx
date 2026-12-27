@@ -94,32 +94,32 @@ export const LearningPathView: React.FC<Props> = ({
       {/* ==================== TOP BENTO HERO: HÀNDUO HSK 3.0 COMMAND DECK ==================== */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Main Jade Gradient Mastery Banner */}
-        <div className="lg:col-span-8 rounded-3xl bg-gradient-to-br from-[#0d5c57] via-[#0f766e] to-[#0d9488] text-white p-5 sm:p-6 shadow-lg shadow-teal-900/15 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0 flex-1">
+        <div className="lg:col-span-8 min-w-0 max-w-full overflow-hidden rounded-3xl bg-gradient-to-br from-[#0d5c57] via-[#0f766e] to-[#0d9488] text-white p-4 sm:p-6 shadow-lg shadow-teal-900/15 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
+            <div className="flex items-start gap-3 sm:gap-3.5 min-w-0 flex-1">
               <button
                 onClick={onOpenTutor}
-                className="relative group shrink-0 focus:outline-none"
+                className="relative group shrink-0 focus:outline-none pb-2"
                 title="Hỏi linh vật Tiểu Mạn AI hôm nay nên học gì"
               >
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-white/75 shadow-lg group-hover:scale-105 group-hover:rotate-[-2deg] transition bg-white">
+                <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-white/75 shadow-lg group-hover:scale-105 group-hover:rotate-[-2deg] transition bg-white">
                   <img
                     src="/mascot.png"
                     alt="Linh vật HànDuo"
                     className="w-full h-full object-cover object-top"
                   />
                 </div>
-                <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-300 text-amber-950 text-[9px] font-black shadow">
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-300 text-amber-950 text-[9px] font-black shadow">
                   Học gì ta? 🤔
                 </span>
               </button>
 
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-sm text-[11px] font-extrabold tracking-wide uppercase">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                  Lộ trình HSK 3.0 · {levelSpec.stageBadge}
+              <div className="min-w-0 flex-1">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-sm text-[10px] sm:text-[11px] font-extrabold tracking-wide uppercase">
+                  <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">Lộ trình HSK 3.0 · {levelSpec.stageBadge}</span>
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight mt-1.5">
+                <h1 className="text-xl sm:text-3xl font-black tracking-tight mt-1.5">
                   {levelSpec.title}
                 </h1>
                 <p className="text-xs sm:text-sm text-teal-50/90 mt-1 max-w-xl">

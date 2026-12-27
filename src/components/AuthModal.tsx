@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Auth, User } from 'firebase/auth';
-import { Cloud, CloudOff, LogOut, Mail, RefreshCw, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { Cloud, CloudOff, LogOut, Mail, RefreshCw, Settings, ShieldCheck, Sparkles, UserCheck, UserPlus, X } from 'lucide-react';
 import {
   loginWithEmail,
   loginWithGoogle,
@@ -13,6 +13,9 @@ import {
 interface Props {
   open: boolean;
   onClose: () => void;
+  onContinueAsGuest: () => void;
+  onOpenSettings: () => void;
+  isGuestTrial: boolean;
   firebaseConfigured: boolean;
   auth: Auth | null;
   authUser: User | null;
@@ -23,6 +26,9 @@ interface Props {
 export const AuthModal: React.FC<Props> = ({
   open,
   onClose,
+  onContinueAsGuest,
+  onOpenSettings,
+  isGuestTrial,
   firebaseConfigured,
   auth,
   authUser,
@@ -113,8 +119,8 @@ export const AuthModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="hd-card max-w-md w-full p-6 space-y-5 shadow-2xl animate-pop">
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="hd-card max-w-md w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4 sm:space-y-5 shadow-2xl animate-pop">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -151,8 +157,16 @@ export const AuthModal: React.FC<Props> = ({
                 Trong lúc chưa gắn Firebase, tiến độ của bạn vẫn tự động lưu bình thường trên trình duyệt máy này.
               </p>
             </div>
-            <button onClick={onClose} className="btn-duo-primary w-full py-3 text-sm">
-              Đã hiểu · Tiếp tục học
+            <button onClick={onContinueAsGuest} className="btn-duo-primary w-full py-3 text-sm flex items-center justify-center gap-2">
+              <UserCheck className="w-4 h-4" />
+              <span>Học với tư cách khách (Dùng thử)</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="w-full py-2 text-xs font-bold text-slate-500 hover:text-[#0f766e] flex items-center justify-center gap-1.5"
+            >
+              <Settings className="w-3.5 h-3.5" /> Đổi tên hiển thị & cài đặt học tập
             </button>
           </div>
         ) : authUser ? (
@@ -184,6 +198,14 @@ export const AuthModal: React.FC<Props> = ({
                 </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="w-full py-2.5 px-4 rounded-2xl bg-[#eef7f5] dark:bg-[#162625] hover:bg-[#dff0ec] text-[#0f766e] dark:text-teal-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition"
+            >
+              <Settings className="w-3.5 h-3.5" /> Đổi tên hiển thị & cài đặt học tập
+            </button>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -333,9 +355,35 @@ export const AuthModal: React.FC<Props> = ({
               </button>
             </form>
 
-            <div className="text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#0f766e]" />
-              <span>Bảo mật bởi Google Firebase · Tiến độ học hiện tại được giữ nguyên</span>
+            {/* Guest / Trial Mode Section */}
+            <div className="pt-2 border-t border-[#e2ece9] dark:border-[#223231] space-y-2.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onContinueAsGuest}
+                className="w-full py-3 px-4 rounded-2xl bg-[#eef7f5] dark:bg-[#162625] hover:bg-[#dff0ec] dark:hover:bg-[#1d3331] border border-[#cce2dc] dark:border-[#263f3d] text-[#0f766e] dark:text-teal-300 font-extrabold text-sm flex items-center justify-center gap-2 transition"
+              >
+                <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>{isGuestTrial ? 'Tiếp tục học thử (Khách · Trial)' : 'Học với tư cách khách (Dùng thử)'}</span>
+              </button>
+              <p className="text-[11px] text-center text-slate-400 leading-relaxed">
+                Học thử ngay không cần tài khoản (lưu tạm trên máy này). Đăng nhập sau vẫn giữ nguyên toàn bộ tiến độ!
+              </p>
+
+              <div className="flex items-center justify-between pt-1 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0f766e]" />
+                  Bảo mật Firebase
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex items-center gap-1 font-bold text-slate-500 hover:text-[#0f766e] transition"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  Đổi tên & Cài đặt
+                </button>
+              </div>
             </div>
           </div>
         )}

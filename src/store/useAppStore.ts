@@ -143,6 +143,7 @@ export function useAppStore() {
   const [firebaseConfigured, setFirebaseConfigured] = useState(false);
   const [firebaseAuth, setFirebaseAuth] = useState<Auth | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
   const dbRef = useRef<Firestore | null>(null);
@@ -178,6 +179,7 @@ export function useAppStore() {
           if (!active) return;
           authUserRef.current = user;
           setAuthUser(user);
+          setAuthChecked(true);
           cloudReadyRef.current = false;
 
           if (user && dbRef.current) {
@@ -192,6 +194,8 @@ export function useAppStore() {
             setCloudSyncStatus('idle');
           }
         });
+      } else {
+        setAuthChecked(true);
       }
     });
 
@@ -392,6 +396,7 @@ export function useAppStore() {
     firebaseConfigured,
     firebaseAuth,
     authUser,
+    authChecked,
     cloudSyncStatus,
     manualCloudSync,
     earnXP,
