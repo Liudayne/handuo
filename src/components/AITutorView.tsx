@@ -350,11 +350,11 @@ export const AITutorView: React.FC<Props> = ({
     correction?: string;
   }>({
     spokenReply:
-      'Chào bạn! Mình là Tiểu Mạn đây. Hôm nay bạn muốn mình hướng dẫn từ câu chào hỏi cơ bản, hay cứ hỏi bất kỳ câu tiếng Việt nào để mình dịch và sửa sang tiếng Trung cho nhé?',
+      'Chào bạn! Mình là Tiểu Mạn. Hôm nay bạn muốn hỏi câu tiếng Việt nào hay tập nói tiếng Trung trước nè?',
     cn: '你好！今天想学什么？',
     pinyin: 'Nǐ hǎo! Jīntiān xiǎng xué shénme?',
     vi: 'Xin chào! Hôm nay bạn muốn học gì?',
-    nextStep: 'Hỏi tiếng Việt câu bạn muốn nói (VD: "Gọi trà sữa ít đá nói sao?") hoặc nói thử "你好!"'
+    nextStep: 'Hỏi tiếng Việt (VD: "Gọi trà sữa ít đá nói sao?") hoặc nói thử "你好!"'
   });
   const callHistoryRef = useRef<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
 
@@ -727,9 +727,10 @@ export const AITutorView: React.FC<Props> = ({
         const afterSpeak = () => {
           if (liveCallOpenRef.current) {
             if (autoSendSilenceRef.current) {
+              // 480ms cooldown after loudspeaker ends so mic never picks up speaker echo!
               window.setTimeout(() => {
                 if (liveCallOpenRef.current) beginMic(true);
-              }, 220);
+              }, 480);
             } else {
               setCallPhase('paused');
             }
@@ -743,7 +744,7 @@ export const AITutorView: React.FC<Props> = ({
             onEnd: afterSpeak
           });
         } else {
-          speakChinese(r.spokenReply || r.cn, { bilingual: true, onEnd: afterSpeak });
+          speakChinese(r.spokenReply || r.cn, { hd: true, bilingual: true, onEnd: afterSpeak });
         }
       }
     } catch (err) {
@@ -760,12 +761,13 @@ export const AITutorView: React.FC<Props> = ({
     setLiveHeard('');
     setCallPhase('speaking');
     speakChinese(liveReply.spokenReply || liveReply.cn, {
+      hd: true,
       bilingual: true,
       onEnd: () => {
         if (liveCallOpenRef.current) {
           window.setTimeout(() => {
             if (liveCallOpenRef.current) beginMic(true);
-          }, 220);
+          }, 480);
         }
       }
     });

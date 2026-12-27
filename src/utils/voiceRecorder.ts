@@ -153,8 +153,9 @@ export async function startVoiceRecording(options: {
   const startedAt = Date.now();
   let stopped = false;
   let hasSpoken = false;
+  let voiceFrames = 0;
   let silenceStartedAt = 0;
-  const silenceLimitMs = options.silenceMs ?? 1300;
+  const silenceLimitMs = options.silenceMs ?? 1350;
   const maxDurationMs = options.maxDurationMs ?? 12000;
 
   const finishStop = async (reason: 'normal' | 'silence' | 'max' | 'cancel') => {
@@ -228,17 +229,22 @@ export async function startVoiceRecording(options: {
     options.onLevel?.(level);
 
     const now = Date.now();
-    if (rms > 0.02) {
-      if (!hasSpoken) {
+    // Require 2 consecutive loud frames (~170ms) so brief taps or speaker echo never falsely trigger auto-send
+    if (rms > 0.026) {
+      voiceFrames += 1;
+      if (voiceFrames >= 2 && !hasSpoken) {
         hasSpoken = true;
         options.onSpeechDetected?.();
       }
       silenceStartedAt = 0;
-    } else if (options.autoStopOnSilence && hasSpoken && now - startedAt > 850) {
-      if (!silenceStartedAt) {
-        silenceStartedAt = now;
-      } else if (now - silenceStartedAt >= silenceLimitMs) {
-        finishStop('silence');
+    } else {
+      voiceFrames = 0;
+      if (options.autoStopOnSilence && hasSpoken && now - startedAt > 1000) {
+        if (!silenceStartedAt) {
+          silenceStartedAt = now;
+        } else if (now - silenceStartedAt >= silenceLimitMs) {
+          finishStop('silence');
+        }
       }
     }
   };

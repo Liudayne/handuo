@@ -88,13 +88,65 @@ function speakWithBrowserFallback(
   }
   try {
     window.speechSynthesis.cancel();
+    const hasChinese = /[\u4e00-\u9fff]/.test(text);
+    const hasVietnamese = /[a-zăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(text);
+
+    // If bilingual (both Vietnamese & Chinese), split cleanly into segments so VI reads in vi-VN and ZH reads in zh-CN!
+    if ((options?.bilingual || (hasVietnamese && hasChinese)) && hasChinese && hasVietnamese) {
+      const segments = text
+        .split(/([\u4e00-\u9fff0-9，。！？、]+)/g)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0 && /[a-z\u00c0-\u1ef9\u4e00-\u9fff]/i.test(s));
+
+      if (segments.length > 0) {
+        let idx = 0;
+        let finished = false;
+        const finishAll = () => {
+          if (finished) return;
+          finished = true;
+          if (seq === speakSeq) options?.onEnd?.();
+        };
+
+        const speakNext = () => {
+          if (seq !== speakSeq || idx >= segments.length) {
+            finishAll();
+            return;
+          }
+          const part = segments[idx++];
+          const isZh = /[\u4e00-\u9fff]/.test(part);
+          const u = new SpeechSynthesisUtterance(part);
+          if (isZh) {
+            const zhV = pickChineseVoice();
+            if (zhV) u.voice = zhV;
+            u.lang = 'zh-CN';
+            u.rate = options?.slow ? 0.5 : globalSpeechRate;
+          } else {
+            const viV = pickVietnameseVoice();
+            if (viV) u.voice = viV;
+            u.lang = 'vi-VN';
+            u.rate = 1.02;
+          }
+          u.pitch = 1.0;
+          u.onend = () => speakNext();
+          u.onerror = () => speakNext();
+          window.speechSynthesis.speak(u);
+        };
+
+        // Safety timer in case mobile Safari drops onend
+        if (options?.onEnd) {
+          window.setTimeout(finishAll, Math.max(4000, text.length * 170 + 2000));
+        }
+        speakNext();
+        return;
+      }
+    }
+
     const utter = new SpeechSynthesisUtterance(text);
-    const hasVietnamese = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(text);
-    if (options?.bilingual || hasVietnamese) {
+    if (options?.bilingual || (hasVietnamese && !hasChinese)) {
       const viVoice = pickVietnameseVoice();
       if (viVoice) utter.voice = viVoice;
       utter.lang = 'vi-VN';
-      utter.rate = options?.slow ? 0.75 : 1.0;
+      utter.rate = options?.slow ? 0.78 : 1.02;
     } else {
       const voice = pickChineseVoice();
       if (voice) utter.voice = voice;
@@ -277,9 +329,9 @@ export function speakChinese(
     return;
   }
 
-  // 2. Fetch Google Gemini HD Neural Voice from /api/tts (supports both VI & ZH!) with 8.5s timeout; fallback seamlessly
+  // 2. Fetch Google Gemini HD Neural Voice from /api/tts (supports both VI & ZH!) with 6.5s timeout; fallback splits VI/ZH cleanly
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 8500);
+  const timer = window.setTimeout(() => controller.abort(), 6500);
   const userKey = (() => {
     try {
       return localStorage.getItem('handuo_user_gemini_key') || '';
