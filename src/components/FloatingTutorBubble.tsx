@@ -1,5 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { AITutorView } from './AITutorView';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
+
+const AITutorView = lazy(() =>
+  import('./AITutorView').then((m) => ({ default: m.AITutorView }))
+);
 
 interface Props {
   userName: string;
@@ -54,15 +57,24 @@ export const FloatingTutorBubble: React.FC<Props> = ({
                 : 'relative w-full h-full shadow-2xl rounded-3xl overflow-hidden border-2 border-[#0f766e]/60 bg-white dark:bg-[#131d1d] flex flex-col animate-pop'
             }
           >
-            <AITutorView
-              userName={userName}
-              soundEnabled={soundEnabled}
-              onEarnXP={onEarnXP}
-              compactDrawer={!expanded}
-              onExpandFull={() => setExpanded(true)}
-              onCollapseDrawer={() => setExpanded(false)}
-              onCloseDrawer={() => setOpen(false)}
-            />
+            <Suspense
+              fallback={
+                <div className="flex-1 flex flex-col items-center justify-center gap-2 p-8 text-slate-400">
+                  <div className="w-7 h-7 rounded-full border-2 border-[#0f766e]/25 border-t-[#0f766e] animate-spin" />
+                  <span className="text-xs font-bold">Đang mở Tiểu Mạn AI…</span>
+                </div>
+              }
+            >
+              <AITutorView
+                userName={userName}
+                soundEnabled={soundEnabled}
+                onEarnXP={onEarnXP}
+                compactDrawer={!expanded}
+                onExpandFull={() => setExpanded(true)}
+                onCollapseDrawer={() => setExpanded(false)}
+                onCloseDrawer={() => setOpen(false)}
+              />
+            </Suspense>
           </div>
         </div>
       )}
@@ -75,7 +87,7 @@ export const FloatingTutorBubble: React.FC<Props> = ({
           title="Mở Gia sư Tiểu Mạn AI (Song ngữ Việt–Trung · Giọng thật Google HD)"
         >
           <span className="relative w-10 h-10 rounded-full overflow-hidden border-2 border-[#0f766e]/30 shadow-inner shrink-0 bg-white">
-            <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
+            <img src="/mascot-ui.jpg" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
             <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-[#131d1d]" />
           </span>
           <div className="text-left leading-tight">

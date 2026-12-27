@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BookOpen,
   Cloud,
@@ -21,15 +21,42 @@ import {
 import { AppTab, HSKLevel, LessonNode } from './types';
 import { AVATAR_CHOICES, useAppStore } from './store/useAppStore';
 import { LearningPathView } from './components/LearningPathView';
-import { LessonPlayerModal } from './components/LessonPlayerModal';
-import { DictionaryView } from './components/DictionaryView';
-import { PracticeHubView, PracticeSubTab } from './components/PracticeHubView';
-import { MockExamView } from './components/MockExamView';
-import { FlashcardView } from './components/FlashcardView';
 import { FloatingTutorBubble } from './components/FloatingTutorBubble';
-import { DuoArenaView } from './components/DuoArenaView';
-import { AuthModal } from './components/AuthModal';
-import { BeforeInstallPromptEvent, InstallAppModal } from './components/InstallAppModal';
+import type { PracticeSubTab } from './components/PracticeHubView';
+import type { BeforeInstallPromptEvent } from './components/InstallAppModal';
+
+// Code-split secondary tabs & modals so initial mobile load is 5x lighter & instant!
+const LessonPlayerModal = lazy(() =>
+  import('./components/LessonPlayerModal').then((m) => ({ default: m.LessonPlayerModal }))
+);
+const DictionaryView = lazy(() =>
+  import('./components/DictionaryView').then((m) => ({ default: m.DictionaryView }))
+);
+const PracticeHubView = lazy(() =>
+  import('./components/PracticeHubView').then((m) => ({ default: m.PracticeHubView }))
+);
+const MockExamView = lazy(() =>
+  import('./components/MockExamView').then((m) => ({ default: m.MockExamView }))
+);
+const FlashcardView = lazy(() =>
+  import('./components/FlashcardView').then((m) => ({ default: m.FlashcardView }))
+);
+const DuoArenaView = lazy(() =>
+  import('./components/DuoArenaView').then((m) => ({ default: m.DuoArenaView }))
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const InstallAppModal = lazy(() =>
+  import('./components/InstallAppModal').then((m) => ({ default: m.InstallAppModal }))
+);
+
+const TabLoadingFallback = () => (
+  <div className="max-w-3xl mx-auto py-16 flex flex-col items-center justify-center gap-3 text-slate-400">
+    <div className="w-8 h-8 rounded-full border-3 border-[#0f766e]/25 border-t-[#0f766e] animate-spin" />
+    <span className="text-xs font-bold">Đang mở…</span>
+  </div>
+);
 
 export default function App() {
   const {
@@ -180,7 +207,7 @@ export default function App() {
             className="flex items-center gap-2 sm:gap-2.5 shrink-0 min-w-0 group"
           >
             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl overflow-hidden border-2 border-[#0f766e] shadow-md shadow-teal-900/15 group-hover:rotate-[-4deg] transition shrink-0 bg-white">
-              <img src="/mascot-192.png" alt="HànDuo Mascot" className="w-full h-full object-cover object-top" />
+              <img src="/mascot-ui.jpg" alt="HànDuo Mascot" className="w-full h-full object-cover object-top" />
             </div>
             <div className="text-left leading-none">
               <div className="text-base sm:text-lg font-black tracking-tight text-[#132220] dark:text-white flex items-center gap-1 sm:gap-1.5">
@@ -328,46 +355,48 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'dictionary' && (
-          <DictionaryView profile={profile} onPracticeWriting={handlePracticeWriting} />
-        )}
+        <Suspense fallback={<TabLoadingFallback />}>
+          {activeTab === 'dictionary' && (
+            <DictionaryView profile={profile} onPracticeWriting={handlePracticeWriting} />
+          )}
 
-        {activeTab === 'practice' && (
-          <PracticeHubView
-            initialSubTab={practiceSubTab}
-            initialWritingHanzi={writingSeed}
-            initialGrammarLevel={grammarLevelSeed}
-            soundEnabled={profile.soundEnabled}
-            onEarnXP={earnXP}
-          />
-        )}
+          {activeTab === 'practice' && (
+            <PracticeHubView
+              initialSubTab={practiceSubTab}
+              initialWritingHanzi={writingSeed}
+              initialGrammarLevel={grammarLevelSeed}
+              soundEnabled={profile.soundEnabled}
+              onEarnXP={earnXP}
+            />
+          )}
 
-        {activeTab === 'exam' && (
-          <MockExamView
-            initialLevel={examLevelSeed}
-            soundEnabled={profile.soundEnabled}
-            onEarnXP={earnXP}
-          />
-        )}
+          {activeTab === 'exam' && (
+            <MockExamView
+              initialLevel={examLevelSeed}
+              soundEnabled={profile.soundEnabled}
+              onEarnXP={earnXP}
+            />
+          )}
 
-        {activeTab === 'flashcards' && (
-          <FlashcardView
-            profile={profile}
-            onGradeSRS={gradeSRS}
-            onAddCustomWord={addCustomWord}
-            onDeleteCustomWord={deleteCustomWord}
-            onPracticeWriting={handlePracticeWriting}
-          />
-        )}
+          {activeTab === 'flashcards' && (
+            <FlashcardView
+              profile={profile}
+              onGradeSRS={gradeSRS}
+              onAddCustomWord={addCustomWord}
+              onDeleteCustomWord={deleteCustomWord}
+              onPracticeWriting={handlePracticeWriting}
+            />
+          )}
 
-        {activeTab === 'duo' && (
-          <DuoArenaView
-            profile={profile}
-            initialRoomCode={initialRoomCode}
-            initialSquadCode={initialSquadCode}
-            onRecordMatch={recordDuoMatch}
-          />
-        )}
+          {activeTab === 'duo' && (
+            <DuoArenaView
+              profile={profile}
+              initialRoomCode={initialRoomCode}
+              initialSquadCode={initialSquadCode}
+              onRecordMatch={recordDuoMatch}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* ==================== MOBILE BOTTOM NAVIGATION ==================== */}
@@ -403,49 +432,59 @@ export default function App() {
 
       {/* ==================== LESSON PLAYER MODAL ==================== */}
       {activeLesson && (
-        <LessonPlayerModal
-          lesson={activeLesson}
-          profile={profile}
-          onClose={() => setActiveLesson(null)}
-          onLoseHeart={loseHeart}
-          onRefillHearts={refillHearts}
-          onComplete={completeLesson}
-        />
+        <Suspense fallback={null}>
+          <LessonPlayerModal
+            lesson={activeLesson}
+            profile={profile}
+            onClose={() => setActiveLesson(null)}
+            onLoseHeart={loseHeart}
+            onRefillHearts={refillHearts}
+            onComplete={completeLesson}
+          />
+        </Suspense>
       )}
 
       {/* ==================== FIREBASE GOOGLE / EMAIL AUTH & GUEST TRIAL MODAL ==================== */}
-      <AuthModal
-        open={showAuthModal}
-        onClose={() => {
-          if (!authUser) handleContinueAsGuest();
-          else setShowAuthModal(false);
-        }}
-        onContinueAsGuest={handleContinueAsGuest}
-        onOpenSettings={() => {
-          setShowAuthModal(false);
-          setShowProfileModal(true);
-        }}
-        onOpenInstallGuide={() => {
-          setShowAuthModal(false);
-          setShowInstallModal(true);
-        }}
-        isStandalone={isStandalone}
-        isGuestTrial={!authUser && guestTrial}
-        firebaseConfigured={firebaseConfigured}
-        auth={firebaseAuth}
-        authUser={authUser}
-        cloudSyncStatus={cloudSyncStatus}
-        onManualSync={manualCloudSync}
-      />
+      {showAuthModal && (
+        <Suspense fallback={null}>
+          <AuthModal
+            open={showAuthModal}
+            onClose={() => {
+              if (!authUser) handleContinueAsGuest();
+              else setShowAuthModal(false);
+            }}
+            onContinueAsGuest={handleContinueAsGuest}
+            onOpenSettings={() => {
+              setShowAuthModal(false);
+              setShowProfileModal(true);
+            }}
+            onOpenInstallGuide={() => {
+              setShowAuthModal(false);
+              setShowInstallModal(true);
+            }}
+            isStandalone={isStandalone}
+            isGuestTrial={!authUser && guestTrial}
+            firebaseConfigured={firebaseConfigured}
+            auth={firebaseAuth}
+            authUser={authUser}
+            cloudSyncStatus={cloudSyncStatus}
+            onManualSync={manualCloudSync}
+          />
+        </Suspense>
+      )}
 
       {/* ==================== INSTALL MINI APP (ADD TO HOME SCREEN) MODAL ==================== */}
-      <InstallAppModal
-        open={showInstallModal}
-        onClose={() => setShowInstallModal(false)}
-        isStandalone={isStandalone}
-        deferredPrompt={deferredInstallPrompt}
-        onClearPrompt={() => setDeferredInstallPrompt(null)}
-      />
+      {showInstallModal && (
+        <Suspense fallback={null}>
+          <InstallAppModal
+            open={showInstallModal}
+            onClose={() => setShowInstallModal(false)}
+            isStandalone={isStandalone}
+            deferredPrompt={deferredInstallPrompt}
+            onClearPrompt={() => setDeferredInstallPrompt(null)}
+          />
+        </Suspense>
+      )}
 
       {/* ==================== PROFILE & SETTINGS MODAL ==================== */}
       {showProfileModal && (

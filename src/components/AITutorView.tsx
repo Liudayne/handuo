@@ -873,7 +873,7 @@ export const AITutorView: React.FC<Props> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="relative w-12 h-12 rounded-full overflow-hidden border-2 border-[#0f766e] shadow-md shrink-0 bg-white">
-                <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
+                <img src="/mascot-ui.jpg" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
                 <span
                   className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 ${
                     isReady ? 'bg-emerald-500' : 'bg-amber-400'
@@ -1045,7 +1045,7 @@ export const AITutorView: React.FC<Props> = ({
             <div className="px-4 py-3 border-b border-[#dce8e4] dark:border-slate-800 flex items-center justify-between bg-[#eef7f5] dark:bg-slate-800/60">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-[#0f766e] shrink-0 bg-white">
-                  <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
+                  <img src="/mascot-ui.jpg" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
                 </div>
                 <div>
                   <div className="font-extrabold text-sm leading-none">Tiểu Mạn (小曼)</div>
@@ -1399,7 +1399,7 @@ export const AITutorView: React.FC<Props> = ({
           <div className="flex items-center justify-between max-w-xl w-full mx-auto pt-2">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-2xl overflow-hidden border-2 border-emerald-400/80 shadow-lg shrink-0 bg-white">
-                <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
+                <img src="/mascot-ui.jpg" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
               </div>
               <div>
                 <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 flex-wrap">

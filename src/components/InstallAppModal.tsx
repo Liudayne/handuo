@@ -98,7 +98,7 @@ export const InstallAppModal: React.FC<Props> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-[14px] overflow-hidden border-2 border-[#0f766e] shadow-md bg-white shrink-0">
-              <img src="/mascot-192.png" alt="HànDuo Mini App" className="w-full h-full object-cover object-top" />
+              <img src="/mascot-ui.jpg" alt="HànDuo Mini App" className="w-full h-full object-cover object-top" />
             </div>
             <div>
               <div className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#0f766e] dark:text-teal-300">
@@ -152,7 +152,7 @@ export const InstallAppModal: React.FC<Props> = ({
         <div className="rounded-2xl bg-gradient-to-br from-[#0d5c57] via-[#0f766e] to-[#0d9488] p-4 text-white flex items-center gap-4">
           <div className="flex flex-col items-center gap-1 shrink-0">
             <div className="w-14 h-14 rounded-[15px] overflow-hidden border-2 border-white/80 shadow-lg bg-white">
-              <img src="/mascot-192.png" alt="Icon HànDuo" className="w-full h-full object-cover object-top" />
+              <img src="/mascot-ui.jpg" alt="Icon HànDuo" className="w-full h-full object-cover object-top" />
             </div>
             <span className="text-[10px] font-bold tracking-tight drop-shadow">HànDuo</span>
           </div>

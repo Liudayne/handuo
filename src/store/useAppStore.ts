@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Auth, User } from 'firebase/auth';
-import { Firestore } from 'firebase/firestore';
+import type { FirebaseApp } from 'firebase/app';
+import type { Auth, User } from 'firebase/auth';
 import { UserProfile, VocabWord } from '../types';
 import { reviewSRSCard } from '../utils/srs';
 import { setGlobalSpeechRate } from '../utils/audio';
@@ -146,7 +146,7 @@ export function useAppStore() {
   const [authChecked, setAuthChecked] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
-  const dbRef = useRef<Firestore | null>(null);
+  const appRef = useRef<FirebaseApp | null>(null);
   const authUserRef = useRef<User | null>(null);
   const cloudReadyRef = useRef(false);
   const profileRef = useRef<UserProfile>(profile);
@@ -163,31 +163,31 @@ export function useAppStore() {
     setGlobalSpeechRate(profile.speechRate || 0.72);
   }, [profile]);
 
-  // Initialize Firebase Auth + Cloud Firestore sync lazily on mount
+  // Initialize Firebase Auth lazily after mount (Cloud Firestore only loads when signed in!)
   useEffect(() => {
     let unsub: (() => void) | null = null;
     let active = true;
 
-    initFirebaseClient().then((handle) => {
+    initFirebaseClient().then(async (handle) => {
       if (!active) return;
       setFirebaseConfigured(handle.configured);
       setFirebaseAuth(handle.auth);
-      dbRef.current = handle.db;
+      appRef.current = handle.app;
 
-      if (handle.configured && handle.auth && handle.db) {
-        unsub = subscribeAuth(handle.auth, async (user) => {
+      if (handle.configured && handle.auth && handle.app) {
+        unsub = await subscribeAuth(handle.auth, async (user) => {
           if (!active) return;
           authUserRef.current = user;
           setAuthUser(user);
           setAuthChecked(true);
           cloudReadyRef.current = false;
 
-          if (user && dbRef.current) {
+          if (user && appRef.current) {
             setCloudSyncStatus('syncing');
-            const cloud = await loadCloudProfile(dbRef.current, user.uid);
+            const cloud = await loadCloudProfile(appRef.current, user.uid);
             const merged = mergeProfiles(profileRef.current, cloud, user);
             setProfile(merged);
-            const ok = await saveCloudProfile(dbRef.current, user.uid, merged);
+            const ok = await saveCloudProfile(appRef.current, user.uid, merged);
             cloudReadyRef.current = true;
             setCloudSyncStatus(ok ? 'synced' : 'error');
           } else {
@@ -207,20 +207,20 @@ export function useAppStore() {
 
   // Debounced auto-sync to Cloud Firestore whenever profile changes while logged in
   useEffect(() => {
-    if (!authUser || !dbRef.current || !cloudReadyRef.current) return;
+    if (!authUser || !appRef.current || !cloudReadyRef.current) return;
     const timer = window.setTimeout(async () => {
-      if (!dbRef.current || !authUserRef.current) return;
+      if (!appRef.current || !authUserRef.current) return;
       setCloudSyncStatus('syncing');
-      const ok = await saveCloudProfile(dbRef.current, authUserRef.current.uid, profileRef.current);
+      const ok = await saveCloudProfile(appRef.current, authUserRef.current.uid, profileRef.current);
       setCloudSyncStatus(ok ? 'synced' : 'error');
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [profile, authUser]);
 
   const manualCloudSync = useCallback(async () => {
-    if (!dbRef.current || !authUserRef.current) return;
+    if (!appRef.current || !authUserRef.current) return;
     setCloudSyncStatus('syncing');
-    const ok = await saveCloudProfile(dbRef.current, authUserRef.current.uid, profileRef.current);
+    const ok = await saveCloudProfile(appRef.current, authUserRef.current.uid, profileRef.current);
     setCloudSyncStatus(ok ? 'synced' : 'error');
   }, []);
 

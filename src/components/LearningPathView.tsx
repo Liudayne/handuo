@@ -114,7 +114,7 @@ export const LearningPathView: React.FC<Props> = ({
               >
                 <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-white/75 shadow-lg group-hover:scale-105 group-hover:rotate-[-2deg] transition bg-white">
                   <img
-                    src="/mascot.png"
+                    src="/mascot-ui.jpg"
                     alt="Linh vật HànDuo"
                     className="w-full h-full object-cover object-top"
                   />
@@ -253,7 +253,7 @@ export const LearningPathView: React.FC<Props> = ({
             className="flex items-center gap-3 min-w-0 flex-1 text-left"
           >
             <div className="w-10 h-10 rounded-xl overflow-hidden border-2 border-[#0f766e] shadow-sm bg-white shrink-0">
-              <img src="/mascot-192.png" alt="HànDuo Mini App" className="w-full h-full object-cover object-top" />
+              <img src="/mascot-ui.jpg" alt="HànDuo Mini App" className="w-full h-full object-cover object-top" />
             </div>
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-black text-[#132220] dark:text-white flex items-center gap-1.5 truncate">
