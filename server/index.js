@@ -1,10 +1,14 @@
 import express from 'express';
 import http from 'http';
+import dns from 'dns';
 import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
+
+// Prevent Node.js undici IPv6 connect hangs on Render / cloud containers!
+dns.setDefaultResultOrder('ipv4first');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -266,10 +270,13 @@ app.get('/api/squads/:code', (req, res) => {
   res.json({ ok: true, squad: serializeSquad(squad) });
 });
 
-// ================= AI CHINESE TUTOR (GEMINI 3.8 FLASH — FAST STREAMING + VOICE) =================
+// ================= AI CHINESE TUTOR (GEMINI FLASH LITE + HD NEURAL VOICE TTS) =================
 
 const aiRateWindow = new Map(); // ip -> { count, resetAt }
-let cachedWorkingModel = 'gemini-3.8-flash';
+let cachedWorkingModel = 'gemini-3.8-flash-lite';
+let cachedWorkingTtsModel = 'gemini-3.8-flash-lite-tts';
+const ttsCache = new Map(); // key -> { buf: Buffer, mime: string }
+const MAX_TTS_CACHE = 160;
 
 function checkAiRateLimit(ip) {
   const now = Date.now();
@@ -278,17 +285,27 @@ function checkAiRateLimit(ip) {
     aiRateWindow.set(ip, { count: 1, resetAt: now + 60_000 });
     return true;
   }
-  if (entry.count >= 45) return false;
+  if (entry.count >= 60) return false;
   entry.count += 1;
   return true;
 }
 
-function buildGenerationConfig(model, { jsonMode = false, maxOutputTokens = 450 } = {}) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`Timeout after ${timeoutMs}ms`)), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildGenerationConfig(model, { jsonMode = false, maxOutputTokens = 700 } = {}) {
   const cfg = { maxOutputTokens };
   if (jsonMode) cfg.responseMimeType = 'application/json';
-  // Critical for speed: gemini-3.8-flash defaults to MEDIUM thinking (~6s delay); LOW cuts latency to <1s!
+  // Critical for speed: gemini-3* uses lowercase 'low'; gemini-2.5-flash uses thinkingBudget: 0
   if (/gemini-3/i.test(model)) {
-    cfg.thinkingConfig = { thinkingLevel: 'LOW' };
+    cfg.thinkingConfig = { thinkingLevel: 'low' };
   } else if (/gemini-2\.5-flash/i.test(model)) {
     cfg.thinkingConfig = { thinkingBudget: 0 };
     cfg.temperature = 0.75;
@@ -298,25 +315,215 @@ function buildGenerationConfig(model, { jsonMode = false, maxOutputTokens = 450 
   return cfg;
 }
 
+function getFastCandidateModels() {
+  const base = ['gemini-3.8-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash'];
+  return cachedWorkingModel ? [cachedWorkingModel, ...base.filter((m) => m !== cachedWorkingModel)] : base;
+}
+
 async function discoverFlashModels(apiKey) {
   try {
-    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    const listRes = await fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      {},
+      4500
+    );
     const listData = await listRes.json();
-    return (listData?.models || [])
+    const names = (listData?.models || [])
       .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .filter((name) => /gemini.*flash/i.test(name) && !/preview-tts|image|audio/i.test(name))
-      .reverse();
+      .filter((name) => /gemini.*flash/i.test(name) && !/tts|image|audio|thinking|live|exp/i.test(name));
+    // Prefer flash-lite first for ultra-low latency
+    return names.sort((a, b) => Number(/lite/i.test(b)) - Number(/lite/i.test(a)));
   } catch {
     return [];
   }
 }
 
+function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs = 5500) {
+  const cleanText = String(text || '').trim().slice(0, 260);
+  if (!cleanText || !apiKey) return null;
+
+  const voice = /^(Aoede|Kore|Zephyr|Leda|Puck|Charon)$/i.test(voiceName) ? voiceName : 'Aoede';
+  const cacheKey = `${voice}::${cleanText}`;
+  if (ttsCache.has(cacheKey)) {
+    return ttsCache.get(cacheKey);
+  }
+
+  const baseModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts'];
+  const ttsModels = cachedWorkingTtsModel
+    ? [cachedWorkingTtsModel, ...baseModels.filter((m) => m !== cachedWorkingTtsModel)]
+    : baseModels;
+
+  for (const model of ttsModels) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const payload = {
+        contents: [{ parts: [{ text: cleanText }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: voice }
+            }
+          }
+        }
+      };
+      const r = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        },
+        timeoutMs
+      );
+      if (!r.ok) continue;
+      const data = await r.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const audioPart = parts.find((p) => p?.inlineData?.data || p?.inline_data?.data);
+      const inline = audioPart?.inlineData || audioPart?.inline_data;
+      if (!inline?.data) continue;
+
+      const rawBuf = Buffer.from(inline.data, 'base64');
+      const mime = String(inline.mimeType || inline.mime_type || 'audio/L16;codec=pcm;rate=24000');
+      let outBuf = rawBuf;
+      let outMime = mime.split(';')[0];
+
+      if (/pcm|l16/i.test(mime)) {
+        const rateMatch = mime.match(/rate=(\d+)/i);
+        const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+        outBuf = pcmToWavBuffer(rawBuf, rate, 1, 16);
+        outMime = 'audio/wav';
+      }
+
+      cachedWorkingTtsModel = model;
+      const entry = { buf: outBuf, mime: outMime, model };
+      if (ttsCache.size >= MAX_TTS_CACHE) {
+        const firstKey = ttsCache.keys().next().value;
+        if (firstKey) ttsCache.delete(firstKey);
+      }
+      ttsCache.set(cacheKey, entry);
+      return entry;
+    } catch {
+      // try next TTS model
+    }
+  }
+  return null;
+}
+
 app.get('/api/ai-status', (req, res) => {
   res.json({
     configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
-    model: cachedWorkingModel
+    model: cachedWorkingModel,
+    ttsModel: cachedWorkingTtsModel
   });
+});
+
+// Safe non-secret diagnostic endpoint to measure live Gemini latency & errors on Render
+app.get('/api/ai-diag', async (req, res) => {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return res.json({ configured: false });
+
+  const probe = async (label, fn) => {
+    const t0 = Date.now();
+    try {
+      const out = await fn();
+      return { label, ms: Date.now() - t0, ...out };
+    } catch (err) {
+      return { label, ms: Date.now() - t0, ok: false, error: err?.message || String(err) };
+    }
+  };
+
+  const results = await Promise.all([
+    probe('models-list', async () => {
+      const r = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+        {},
+        6000
+      );
+      const d = await r.json().catch(() => ({}));
+      const flash = (d.models || [])
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .filter((n) => /flash/i.test(n))
+        .slice(0, 12);
+      return { ok: r.ok, status: r.status, flashCount: flash.length, sample: flash, error: d?.error?.message };
+    }),
+    probe('gemini-3.8-flash-lite', async () => {
+      const r = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: 'Say 你好' }] }],
+            generationConfig: { maxOutputTokens: 64, thinkingConfig: { thinkingLevel: 'low' } }
+          })
+        },
+        7000
+      );
+      const d = await r.json().catch(() => ({}));
+      return { ok: r.ok, status: r.status, error: d?.error?.message };
+    }),
+    probe('gemini-2.5-flash', async () => {
+      const r = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: 'Say 你好' }] }],
+            generationConfig: { maxOutputTokens: 64, thinkingConfig: { thinkingBudget: 0 } }
+          })
+        },
+        7000
+      );
+      const d = await r.json().catch(() => ({}));
+      return { ok: r.ok, status: r.status, error: d?.error?.message };
+    }),
+    probe('gemini-3.8-flash-lite-tts', async () => {
+      const tts = await synthesizeGeminiTTS('你好', apiKey, 'Aoede', 6500);
+      return { ok: Boolean(tts), bytes: tts?.buf?.length || 0, model: tts?.model || null };
+    })
+  ]);
+
+  res.json({ configured: true, results });
+});
+
+// HD HUMAN NEURAL CHINESE VOICE TTS ENDPOINT (Google Gemini Aoede / Kore / Zephyr)
+app.post('/api/tts', async (req, res) => {
+  const { text = '', voice = 'Aoede', userKey = '' } = req.body || {};
+  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
+  if (!apiKey) return res.status(400).json({ error: 'Chưa cấu hình GEMINI_API_KEY' });
+  const cleanText = String(text || '').trim().slice(0, 260);
+  if (!cleanText) return res.status(400).json({ error: 'Thiếu văn bản cần đọc' });
+
+  const result = await synthesizeGeminiTTS(cleanText, apiKey, voice, 6000);
+  if (!result) {
+    return res.status(502).json({ error: 'Không tạo được giọng Gemini TTS' });
+  }
+  res.setHeader('Content-Type', result.mime);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(result.buf);
 });
 
 // 1) FAST STREAMING CHAT (XieHanzi / ChatGPT style — first token in <1s!)
@@ -379,10 +586,7 @@ app.post('/api/ai-chat/stream', async (req, res) => {
     contents.push({ role: 'user', parts: [{ text: 'Chào Tiểu Mạn!' }] });
   }
 
-  let candidateModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-  if (cachedWorkingModel) {
-    candidateModels = [cachedWorkingModel, ...candidateModels.filter((m) => m !== cachedWorkingModel)];
-  }
+  const candidateModels = getFastCandidateModels();
 
   let upstreamRes = null;
   let lastErr = 'Không kết nối được Gemini AI.';
@@ -392,25 +596,33 @@ app.post('/api/ai-chat/stream', async (req, res) => {
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
-      generationConfig: buildGenerationConfig(model, { jsonMode: false, maxOutputTokens: 420 })
+      generationConfig: buildGenerationConfig(model, { jsonMode: false, maxOutputTokens: 650 })
     };
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!r.ok) {
-      const errBody = await r.text().catch(() => '');
-      let msg = `Gemini HTTP ${r.status}`;
-      try {
-        msg = JSON.parse(errBody)?.error?.message || msg;
-      } catch {
-        // ignore
+    try {
+      const r = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        },
+        9000
+      );
+      if (!r.ok) {
+        const errBody = await r.text().catch(() => '');
+        let msg = `Gemini HTTP ${r.status}`;
+        try {
+          msg = JSON.parse(errBody)?.error?.message || msg;
+        } catch {
+          // ignore
+        }
+        return { ok: false, error: msg };
       }
-      return { ok: false, error: msg };
+      cachedWorkingModel = model;
+      return { ok: true, response: r };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Timeout kết nối Gemini' };
     }
-    cachedWorkingModel = model;
-    return { ok: true, response: r };
   };
 
   for (const model of candidateModels) {
@@ -522,23 +734,24 @@ Chỉ trả về JSON hợp lệ:
     contents.push({ role: 'user', parts: [{ text: `Chào mở đầu ngắn gọn cho chủ đề "${scenario}" ở HSK ${level}.` }] });
   }
 
-  let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-  if (cachedWorkingModel) {
-    models = [cachedWorkingModel, ...models.filter((m) => m !== cachedWorkingModel)];
-  }
+  const models = getFastCandidateModels();
 
   const tryCallModel = async (model) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
-      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 360 })
+      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 650 })
     };
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    const r = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      },
+      9000
+    );
     const data = await r.json();
     if (!r.ok) {
       return { ok: false, error: data?.error?.message || `Gemini HTTP ${r.status}` };
@@ -681,23 +894,24 @@ app.post('/api/ai-voice', async (req, res) => {
     ]
   });
 
-  let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-  if (cachedWorkingModel) {
-    models = [cachedWorkingModel, ...models.filter((m) => m !== cachedWorkingModel)];
-  }
+  const models = getFastCandidateModels();
 
   const tryVoiceModel = async (model) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
-      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 420 })
+      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 700 })
     };
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    const r = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      },
+      10000
+    );
     const data = await r.json();
     if (!r.ok) {
       return { ok: false, error: data?.error?.message || `Gemini HTTP ${r.status}` };
@@ -709,16 +923,21 @@ app.post('/api/ai-voice', async (req, res) => {
     cachedWorkingModel = model;
 
     if (mode === 'call') {
+      const replyCn = String(parsed.cn || '没听清楚，你可以再说一遍吗？');
+      // Synthesize HD Gemini Aoede voice right on the server so iPhone gets text + human voice in 1 round trip!
+      const tts = await synthesizeGeminiTTS(replyCn, apiKey, 'Aoede', 5000);
       return {
         ok: true,
         model,
         heard: String(parsed.heard || '').trim(),
         reply: {
-          cn: String(parsed.cn || '没听清楚，你可以再说一遍吗？'),
+          cn: replyCn,
           pinyin: String(parsed.pinyin || 'Méi tīng qīngchu, nǐ kěyǐ zài shuō yíbiàn ma?'),
           vi: String(parsed.vi || 'Mình chưa nghe rõ lắm, bạn nói lại một lần nữa nhé?'),
           correction: String(parsed.correction || '')
-        }
+        },
+        audioBase64: tts ? tts.buf.toString('base64') : null,
+        audioMimeType: tts ? tts.mime : null
       };
     }
 

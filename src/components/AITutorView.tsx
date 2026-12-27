@@ -18,8 +18,23 @@ import {
   X
 } from 'lucide-react';
 import { HSKLevel } from '../types';
-import { playSFX, primeSpeech, speakChinese, stopSpeaking } from '../utils/audio';
+import { playBase64Audio, playSFX, primeSpeech, speakChinese, stopSpeaking } from '../utils/audio';
 import { RecordedVoiceClip, startVoiceRecording, VoiceRecorderController } from '../utils/voiceRecorder';
+
+async function fetchWithClientTimeout(url: string, options: RequestInit, timeoutMs = 22000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Server AI phản hồi quá lâu (quá 22 giây). Bạn bấm thử lại hoặc kiểm tra gói API nhé!');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 interface Props {
   userName: string;
@@ -390,21 +405,25 @@ export const AITutorView: React.FC<Props> = ({
     setErrorMsg(null);
 
     try {
-      const res = await fetch('/api/ai-chat/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: historyToSend,
-          level,
-          mode: tabMode,
-          scenario: activeScenario.title,
-          missionGoal: currentMission?.title || 'Kết thúc hội thoại tự nhiên',
-          correctionMode,
-          memory: memoryText,
-          userName,
-          userKey: userKey || undefined
-        })
-      });
+      const res = await fetchWithClientTimeout(
+        '/api/ai-chat/stream',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: historyToSend,
+            level,
+            mode: tabMode,
+            scenario: activeScenario.title,
+            missionGoal: currentMission?.title || 'Kết thúc hội thoại tự nhiên',
+            correctionMode,
+            memory: memoryText,
+            userName,
+            userKey: userKey || undefined
+          })
+        },
+        22000
+      );
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -564,23 +583,27 @@ export const AITutorView: React.FC<Props> = ({
     setErrorMsg(null);
 
     try {
-      const res = await fetch('/api/ai-voice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          audioBase64: clip.base64,
-          audioMimeType: clip.mimeType,
-          messages: historyToSend,
-          level,
-          mode: tabMode,
-          scenario: activeScenario.title,
-          missionGoal: currentMission?.title || 'Kết thúc hội thoại tự nhiên',
-          correctionMode,
-          memory: memoryText,
-          userName,
-          userKey: userKey || undefined
-        })
-      });
+      const res = await fetchWithClientTimeout(
+        '/api/ai-voice',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            audioBase64: clip.base64,
+            audioMimeType: clip.mimeType,
+            messages: historyToSend,
+            level,
+            mode: tabMode,
+            scenario: activeScenario.title,
+            missionGoal: currentMission?.title || 'Kết thúc hội thoại tự nhiên',
+            correctionMode,
+            memory: memoryText,
+            userName,
+            userKey: userKey || undefined
+          })
+        },
+        22000
+      );
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -628,22 +651,26 @@ export const AITutorView: React.FC<Props> = ({
     setErrorMsg(null);
 
     try {
-      const res = await fetch('/api/ai-voice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          audioBase64: clip.base64,
-          audioMimeType: clip.mimeType,
-          messages: callHistoryRef.current,
-          level,
-          mode: 'call',
-          scenario: activeScenario.title,
-          correctionMode,
-          memory: memoryText,
-          userName,
-          userKey: userKey || undefined
-        })
-      });
+      const res = await fetchWithClientTimeout(
+        '/api/ai-voice',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            audioBase64: clip.base64,
+            audioMimeType: clip.mimeType,
+            messages: callHistoryRef.current,
+            level,
+            mode: 'call',
+            scenario: activeScenario.title,
+            correctionMode,
+            memory: memoryText,
+            userName,
+            userKey: userKey || undefined
+          })
+        },
+        22000
+      );
       const data = await res.json().catch(() => ({}));
       if (!liveCallOpenRef.current) return;
 
@@ -669,22 +696,29 @@ export const AITutorView: React.FC<Props> = ({
 
       if (liveCallOpenRef.current) {
         setCallPhase('speaking');
-        speakChinese(r.cn, {
-          onEnd: () => {
-            if (liveCallOpenRef.current) {
-              if (autoSendSilenceRef.current) {
-                window.setTimeout(() => {
-                  if (liveCallOpenRef.current) beginMic(true);
-                }, 220);
-              } else {
-                setCallPhase('paused');
-              }
+        const afterSpeak = () => {
+          if (liveCallOpenRef.current) {
+            if (autoSendSilenceRef.current) {
+              window.setTimeout(() => {
+                if (liveCallOpenRef.current) beginMic(true);
+              }, 220);
+            } else {
+              setCallPhase('paused');
             }
           }
-        });
+        };
+
+        if (data.audioBase64) {
+          playBase64Audio(data.audioBase64, data.audioMimeType || 'audio/wav', {
+            fallbackText: r.cn,
+            onEnd: afterSpeak
+          });
+        } else {
+          speakChinese(r.cn, { onEnd: afterSpeak });
+        }
       }
-    } catch {
-      setErrorMsg('Mất kết nối tới server.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Mất kết nối tới server.');
       setCallPhase('paused');
     }
   };
@@ -1268,7 +1302,7 @@ export const AITutorView: React.FC<Props> = ({
             <div>
               <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                Live Voice · Gemini 3.8 Fast · HSK {level}
+                Live Voice · Gemini HD (Aoede) · HSK {level}
               </div>
               <div className="text-lg font-extrabold mt-0.5">👩🏻‍🏫 Tiểu Mạn AI · {activeScenario.title}</div>
             </div>

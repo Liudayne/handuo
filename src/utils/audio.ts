@@ -1,7 +1,28 @@
-// Chinese TTS + Synthesized Duolingo-style Web Audio Sound Effects
+// HD Gemini Neural Chinese Voice (Aoede) + Graceful Browser TTS Fallback + Synthesized Web Audio SFX
 
 let cachedVoice: SpeechSynthesisVoice | null = null;
 let globalSpeechRate = 0.72; // Beginner-friendly clear default speed
+let speakSeq = 0;
+
+// Singleton HTMLAudioElement unlocked synchronously on user gesture so iOS Safari allows async playback!
+let sharedAudio: HTMLAudioElement | null = null;
+let audioElUnlocked = false;
+const hdAudioCache = new Map<string, string>(); // text -> ObjectURL
+const MAX_CLIENT_AUDIO_CACHE = 120;
+
+// Valid 44-byte 1-sample silent WAV used to unlock iOS Safari <audio> inside tap handlers
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function getSharedAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!sharedAudio) {
+    sharedAudio = new Audio();
+    sharedAudio.setAttribute('playsinline', 'true');
+    sharedAudio.preload = 'auto';
+  }
+  return sharedAudio;
+}
 
 export function setGlobalSpeechRate(rate: number) {
   globalSpeechRate = Math.max(0.4, Math.min(1.2, rate));
@@ -9,6 +30,15 @@ export function setGlobalSpeechRate(rate: number) {
 
 export function getGlobalSpeechRate(): number {
   return globalSpeechRate;
+}
+
+function mapHdPlaybackRate(slow?: boolean, customRate?: number): number {
+  if (slow) return 0.72;
+  const r = customRate ?? globalSpeechRate;
+  // Natural neural voices already pace cleanly; map 0.55 / 0.72 / 0.95 to pleasant 0.78 / 0.90 / 1.02
+  if (r <= 0.6) return 0.78;
+  if (r <= 0.8) return 0.9;
+  return 1.02;
 }
 
 function pickChineseVoice(): SpeechSynthesisVoice | null {
@@ -39,10 +69,12 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   };
 }
 
-export function speakChinese(
+function speakWithBrowserFallback(
   text: string,
+  seq: number,
   options?: { slow?: boolean; rate?: number; onEnd?: () => void }
 ) {
+  if (seq !== speakSeq) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
     options?.onEnd?.();
     return;
@@ -61,24 +93,229 @@ export function speakChinese(
     const finish = () => {
       if (done) return;
       done = true;
-      options?.onEnd?.();
+      if (seq === speakSeq) options?.onEnd?.();
     };
 
     if (options?.onEnd) {
       utter.onend = finish;
       utter.onerror = finish;
-      // Safety timer in case mobile Safari skips onend
       const estMs = Math.max(2200, Math.round((text.length * 320) / Math.max(0.4, rate)) + 1200);
       window.setTimeout(finish, estMs);
     }
 
     window.speechSynthesis.speak(utter);
   } catch {
-    options?.onEnd?.();
+    if (seq === speakSeq) options?.onEnd?.();
   }
 }
 
+function playObjectUrlOnSharedAudio(
+  url: string,
+  seq: number,
+  playbackRate: number,
+  onSuccessEnd?: () => void,
+  onFail?: () => void
+) {
+  const el = getSharedAudio();
+  if (!el || seq !== speakSeq) {
+    onFail?.();
+    return;
+  }
+
+  let finished = false;
+  let safetyTimer = 0;
+
+  const cleanup = () => {
+    window.clearTimeout(safetyTimer);
+    el.onended = null;
+    el.onerror = null;
+  };
+
+  const doneOk = () => {
+    if (finished) return;
+    finished = true;
+    cleanup();
+    if (seq === speakSeq) onSuccessEnd?.();
+  };
+
+  const doneErr = () => {
+    if (finished) return;
+    finished = true;
+    cleanup();
+    if (seq === speakSeq) onFail?.();
+  };
+
+  try {
+    el.pause();
+    el.currentTime = 0;
+    el.src = url;
+    el.playbackRate = playbackRate;
+    el.onended = doneOk;
+    el.onerror = doneErr;
+    safetyTimer = window.setTimeout(doneOk, 18000);
+
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => doneErr());
+    }
+  } catch {
+    doneErr();
+  }
+}
+
+export function playBase64Audio(
+  base64: string,
+  mimeType = 'audio/wav',
+  options?: { slow?: boolean; rate?: number; onEnd?: () => void; fallbackText?: string }
+) {
+  stopSpeaking();
+  const seq = speakSeq;
+  try {
+    const binStr = window.atob(base64);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+    const blob = new Blob([bytes], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate);
+
+    playObjectUrlOnSharedAudio(
+      url,
+      seq,
+      playbackRate,
+      () => {
+        URL.revokeObjectURL(url);
+        options?.onEnd?.();
+      },
+      () => {
+        URL.revokeObjectURL(url);
+        if (options?.fallbackText) {
+          speakWithBrowserFallback(options.fallbackText, seq, options);
+        } else {
+          options?.onEnd?.();
+        }
+      }
+    );
+  } catch {
+    if (options?.fallbackText) {
+      speakWithBrowserFallback(options.fallbackText, seq, options);
+    } else {
+      options?.onEnd?.();
+    }
+  }
+}
+
+function unlockAudioElement() {
+  const el = getSharedAudio();
+  if (!el || audioElUnlocked) return;
+  try {
+    el.onended = null;
+    el.onerror = null;
+    el.src = SILENT_WAV_DATA_URI;
+    const p = el.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        audioElUnlocked = true;
+      }).catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function speakChinese(
+  text: string,
+  options?: { slow?: boolean; rate?: number; onEnd?: () => void; voice?: string }
+) {
+  const cleanText = text.trim();
+  if (typeof window === 'undefined' || !cleanText) {
+    options?.onEnd?.();
+    return;
+  }
+
+  stopSpeaking();
+  // Synchronously unlock iOS Safari <audio> inside the user's click/tap before async /api/tts fetch!
+  if (!audioElUnlocked) unlockAudioElement();
+  const seq = speakSeq;
+  const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate);
+  const voice = options?.voice || 'Aoede';
+  const cacheKey = `${voice}::${cleanText}`;
+
+  // 1. Instant 0ms play if already in client RAM cache
+  const cachedUrl = hdAudioCache.get(cacheKey);
+  if (cachedUrl) {
+    playObjectUrlOnSharedAudio(
+      cachedUrl,
+      seq,
+      playbackRate,
+      options?.onEnd,
+      () => speakWithBrowserFallback(cleanText, seq, options)
+    );
+    return;
+  }
+
+  // 2. Fetch Google Gemini HD Neural Voice from /api/tts with strict 4.5s timeout; fallback seamlessly if needed
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4500);
+  const userKey = (() => {
+    try {
+      return localStorage.getItem('handuo_user_gemini_key') || '';
+    } catch {
+      return '';
+    }
+  })();
+
+  fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: cleanText, voice, userKey: userKey || undefined }),
+    signal: controller.signal
+  })
+    .then(async (res) => {
+      window.clearTimeout(timer);
+      if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+      const blob = await res.blob();
+      if (blob.size < 200) throw new Error('Empty TTS audio');
+      const url = URL.createObjectURL(blob);
+
+      if (hdAudioCache.size >= MAX_CLIENT_AUDIO_CACHE) {
+        const oldestKey = hdAudioCache.keys().next().value;
+        if (oldestKey) {
+          const oldUrl = hdAudioCache.get(oldestKey);
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+          hdAudioCache.delete(oldestKey);
+        }
+      }
+      hdAudioCache.set(cacheKey, url);
+
+      if (seq !== speakSeq) return;
+      playObjectUrlOnSharedAudio(
+        url,
+        seq,
+        playbackRate,
+        options?.onEnd,
+        () => speakWithBrowserFallback(cleanText, seq, options)
+      );
+    })
+    .catch(() => {
+      window.clearTimeout(timer);
+      if (seq === speakSeq) {
+        speakWithBrowserFallback(cleanText, seq, options);
+      }
+    });
+}
+
 export function stopSpeaking() {
+  speakSeq += 1;
+  if (sharedAudio) {
+    try {
+      sharedAudio.onended = null;
+      sharedAudio.onerror = null;
+      sharedAudio.pause();
+      sharedAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -88,10 +325,29 @@ export function stopSpeaking() {
   }
 }
 
-/** Call synchronously inside a user tap handler to unlock iOS Safari speechSynthesis & AudioContext */
+/** Call synchronously inside a user tap handler to unlock iOS Safari <audio>, speechSynthesis & AudioContext */
 export function primeSpeech() {
   if (typeof window === 'undefined') return;
   getCtx();
+
+  // Unlock singleton HTMLAudioElement for async HD WAV playback on iPhone Safari
+  const el = getSharedAudio();
+  if (el && !audioElUnlocked) {
+    try {
+      el.src = SILENT_WAV_DATA_URI;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          el.pause();
+          el.currentTime = 0;
+          audioElUnlocked = true;
+        }).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   if ('speechSynthesis' in window) {
     try {
       pickChineseVoice();

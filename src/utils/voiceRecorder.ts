@@ -1,5 +1,6 @@
-// Cross-browser real microphone audio recorder (iOS Safari MP4 + Chrome/Android WebM)
-// Includes real-time Web Audio volume meter + automatic silence detection (VAD) for hands-free calls.
+// Universal cross-browser real microphone audio recorder -> clean 16kHz mono PCM WAV
+// Works identically on iPhone Safari, Android Chrome, macOS & Windows with zero MP4/WebM codec quirks.
+// Includes real-time volume meter + automatic silence detection (VAD) for hands-free calls.
 
 export interface RecordedVoiceClip {
   base64: string;
@@ -13,26 +14,73 @@ export interface VoiceRecorderController {
   cancel: () => void;
 }
 
-function pickSupportedMimeType(): string {
-  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
-    return '';
+function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number): Int16Array {
+  let totalLen = 0;
+  for (const c of chunks) totalLen += c.length;
+  const merged = new Float32Array(totalLen);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
   }
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/mp4;codecs=mp4a.40.2',
-    'audio/mp4',
-    'audio/ogg;codecs=opus',
-    'audio/aac'
-  ];
-  for (const type of candidates) {
-    try {
-      if (MediaRecorder.isTypeSupported(type)) return type;
-    } catch {
-      // ignore
+
+  const targetRate = 16000;
+  if (inputSampleRate <= targetRate) {
+    const out = new Int16Array(merged.length);
+    for (let i = 0; i < merged.length; i++) {
+      const s = Math.max(-1, Math.min(1, merged[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
     }
+    return out;
   }
-  return '';
+
+  const ratio = inputSampleRate / targetRate;
+  const outLen = Math.floor(merged.length / ratio);
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(merged.length, Math.floor((i + 1) * ratio));
+    let acc = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      acc += merged[j];
+      count++;
+    }
+    const sample = count > 0 ? acc / count : merged[start];
+    const clamped = Math.max(-1, Math.min(1, sample));
+    out[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+  }
+  return out;
+}
+
+function encodeWavBlob(pcm16: Int16Array, sampleRate = 16000): Blob {
+  const dataBytes = pcm16.length * 2;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buf);
+
+  const writeStr = (pos: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // byteRate
+  view.setUint16(32, 2, true); // blockAlign
+  view.setUint16(34, 16, true); // bitsPerSample
+  writeStr(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  let pos = 44;
+  for (let i = 0; i < pcm16.length; i++, pos += 2) {
+    view.setInt16(pos, pcm16[i], true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -61,10 +109,6 @@ export async function startVoiceRecording(options: {
     options.onError('Trình duyệt không hỗ trợ thu âm Micro (hãy mở bằng Safari / Chrome trên HTTPS).');
     return null;
   }
-  if (typeof MediaRecorder === 'undefined') {
-    options.onError('Thiết bị này không hỗ trợ MediaRecorder.');
-    return null;
-  }
 
   let stream: MediaStream;
   try {
@@ -87,95 +131,47 @@ export async function startVoiceRecording(options: {
     return null;
   }
 
-  const chosenMime = pickSupportedMimeType();
-  let recorder: MediaRecorder;
-  try {
-    recorder = chosenMime
-      ? new MediaRecorder(stream, { mimeType: chosenMime, audioBitsPerSecond: 32000 })
-      : new MediaRecorder(stream);
-  } catch {
-    try {
-      recorder = new MediaRecorder(stream);
-    } catch {
-      stream.getTracks().forEach((t) => t.stop());
-      options.onError('Không khởi tạo được bộ thu âm trên trình duyệt này.');
-      return null;
-    }
+  const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AC) {
+    stream.getTracks().forEach((t) => t.stop());
+    options.onError('Thiết bị không hỗ trợ Web Audio.');
+    return null;
   }
 
-  const chunks: BlobPart[] = [];
+  const audioCtx = new AC();
+  if (audioCtx.state === 'suspended') {
+    await audioCtx.resume().catch(() => {});
+  }
+
+  const source = audioCtx.createMediaStreamSource(stream);
+  const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+  // Route through zero-gain node so processor runs cleanly without echoing user's own voice
+  const silentGain = audioCtx.createGain();
+  silentGain.gain.value = 0;
+
+  const pcmChunks: Float32Array[] = [];
   const startedAt = Date.now();
   let stopped = false;
-  let cancelled = false;
-  let stopReason: 'normal' | 'silence' | 'max' | 'cancel' = 'normal';
-
-  // Web Audio Analyser for real-time volume animation + auto-VAD silence stop
-  let audioCtx: AudioContext | null = null;
-  let rafId = 0;
   let hasSpoken = false;
   let silenceStartedAt = 0;
-  const silenceLimitMs = options.silenceMs ?? 1350;
-  const maxDurationMs = options.maxDurationMs ?? 14000;
+  const silenceLimitMs = options.silenceMs ?? 1300;
+  const maxDurationMs = options.maxDurationMs ?? 12000;
 
-  try {
-    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AC) {
-      audioCtx = new AC();
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 512;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.fftSize);
-
-      const tick = () => {
-        if (stopped) return;
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / data.length);
-        // Normalized 0..1 visual meter
-        const level = Math.min(1, rms * 5.5);
-        options.onLevel?.(level);
-
-        const now = Date.now();
-        if (rms > 0.022) {
-          if (!hasSpoken) {
-            hasSpoken = true;
-            options.onSpeechDetected?.();
-          }
-          silenceStartedAt = 0;
-        } else if (options.autoStopOnSilence && hasSpoken && now - startedAt > 900) {
-          if (!silenceStartedAt) {
-            silenceStartedAt = now;
-          } else if (now - silenceStartedAt >= silenceLimitMs) {
-            finishStop('silence');
-            return;
-          }
-        }
-
-        rafId = window.requestAnimationFrame(tick);
-      };
-      rafId = window.requestAnimationFrame(tick);
-    }
-  } catch {
-    // Analyser optional; MediaRecorder still works cleanly!
-  }
-
-  const maxTimer = window.setTimeout(() => {
-    if (!stopped) finishStop('max');
-  }, maxDurationMs);
-
-  const cleanupHardware = () => {
+  const finishStop = async (reason: 'normal' | 'silence' | 'max' | 'cancel') => {
+    if (stopped) return;
+    stopped = true;
     window.clearTimeout(maxTimer);
-    if (rafId) window.cancelAnimationFrame(rafId);
     options.onLevel?.(0);
-    // Stop mic tracks IMMEDIATELY so iPhone switches audio route back from earpiece to loudspeaker!
+
+    try {
+      processor.disconnect();
+      source.disconnect();
+      silentGain.disconnect();
+    } catch {
+      // ignore
+    }
+
+    // Release mic immediately so iPhone switches audio route back to loudspeaker!
     stream.getTracks().forEach((t) => {
       try {
         t.stop();
@@ -183,82 +179,77 @@ export async function startVoiceRecording(options: {
         // ignore
       }
     });
-    if (audioCtx) {
-      audioCtx.close().catch(() => {});
-      audioCtx = null;
-    }
-  };
+    const sampleRate = audioCtx.sampleRate || 48000;
+    audioCtx.close().catch(() => {});
 
-  const finishStop = (reason: 'normal' | 'silence' | 'max' | 'cancel') => {
-    if (stopped) return;
-    stopped = true;
-    stopReason = reason;
-    if (reason === 'cancel') cancelled = true;
-    try {
-      if (recorder.state !== 'inactive') {
-        recorder.stop();
-      } else {
-        cleanupHardware();
-        options.onFinished(null, 'cancel');
-      }
-    } catch {
-      cleanupHardware();
-      options.onFinished(null, 'cancel');
-    }
-  };
-
-  recorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) {
-      chunks.push(ev.data);
-    }
-  };
-
-  recorder.onerror = () => {
-    cleanupHardware();
-    options.onError('Lỗi khi thu âm từ Micro.');
-  };
-
-  recorder.onstop = async () => {
-    const durationMs = Date.now() - startedAt;
-    cleanupHardware();
-
-    if (cancelled) {
+    if (reason === 'cancel') {
       options.onFinished(null, 'cancel');
       return;
     }
 
-    const finalMime = recorder.mimeType || chosenMime || 'audio/mp4';
-    const blob = new Blob(chunks, { type: finalMime });
-
-    if (blob.size < 450 || durationMs < 250) {
+    const durationMs = Date.now() - startedAt;
+    if (pcmChunks.length === 0 || durationMs < 250) {
       options.onFinished(null, 'empty');
       return;
     }
 
     try {
-      const base64 = await blobToBase64(blob);
+      const pcm16 = downsampleTo16k(pcmChunks, sampleRate);
+      const wavBlob = encodeWavBlob(pcm16, 16000);
+      const base64 = await blobToBase64(wavBlob);
       options.onFinished(
         {
           base64,
-          mimeType: finalMime,
-          bytes: blob.size,
+          mimeType: 'audio/wav',
+          bytes: wavBlob.size,
           durationMs
         },
-        stopReason
+        reason
       );
     } catch {
       options.onError('Không xử lý được file ghi âm.');
     }
   };
 
-  try {
-    // Calling start() without a timeslice produces the cleanest valid MP4 container on iOS Safari!
-    recorder.start();
-  } catch {
-    cleanupHardware();
-    options.onError('Không bắt đầu thu âm được trên trình duyệt này.');
-    return null;
-  }
+  processor.onaudioprocess = (ev) => {
+    if (stopped) return;
+    const input = ev.inputBuffer.getChannelData(0);
+    // Copy slice because Web Audio reuses input buffer across callbacks
+    const copy = new Float32Array(input.length);
+    copy.set(input);
+    pcmChunks.push(copy);
+
+    let sum = 0;
+    for (let i = 0; i < input.length; i++) {
+      sum += input[i] * input[i];
+    }
+    const rms = Math.sqrt(sum / input.length);
+    const level = Math.min(1, rms * 6.0);
+    options.onLevel?.(level);
+
+    const now = Date.now();
+    if (rms > 0.02) {
+      if (!hasSpoken) {
+        hasSpoken = true;
+        options.onSpeechDetected?.();
+      }
+      silenceStartedAt = 0;
+    } else if (options.autoStopOnSilence && hasSpoken && now - startedAt > 850) {
+      if (!silenceStartedAt) {
+        silenceStartedAt = now;
+      } else if (now - silenceStartedAt >= silenceLimitMs) {
+        finishStop('silence');
+      }
+    }
+  };
+
+  source.connect(processor);
+  processor.connect(silentGain);
+  silentGain.connect(audioCtx.destination);
+
+  const maxTimer = window.setTimeout(() => {
+    if (!stopped) finishStop('max');
+  }, maxDurationMs);
 
   return {
     stopNow: () => finishStop('normal'),
