@@ -1,7 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Auth, User } from 'firebase/auth';
+import { Firestore } from 'firebase/firestore';
 import { UserProfile, VocabWord } from '../types';
 import { reviewSRSCard } from '../utils/srs';
 import { setGlobalSpeechRate } from '../utils/audio';
+import {
+  initFirebaseClient,
+  loadCloudProfile,
+  saveCloudProfile,
+  subscribeAuth
+} from '../lib/firebase';
 
 const STORAGE_KEY = 'handuo_profile_v1';
 
@@ -37,7 +45,7 @@ function createDefaultProfile(): UserProfile {
     unlockAllLevels: false,
     darkMode: false,
     showPinyin: true,
-    showHanViet: true,
+    showHanViet: false,
     soundEnabled: true,
     speechRate: 0.72
   };
@@ -62,9 +70,88 @@ function loadProfile(): UserProfile {
   }
 }
 
+/** Smart non-destructive merge between local progress and Firestore cloud progress */
+function mergeProfiles(local: UserProfile, cloud: Partial<UserProfile> | null, user: User): UserProfile {
+  if (!cloud) {
+    return {
+      ...local,
+      id: user.uid,
+      name:
+        local.name && local.name !== 'Bạn Học 1'
+          ? local.name
+          : user.displayName || user.email?.split('@')[0] || 'Thành viên'
+    };
+  }
+
+  const mergedLessons: UserProfile['completedLessons'] = { ...(cloud.completedLessons || {}) };
+  for (const [lid, val] of Object.entries(local.completedLessons || {})) {
+    const prev = mergedLessons[lid];
+    mergedLessons[lid] = prev
+      ? {
+          stars: Math.max(prev.stars, val.stars),
+          bestAccuracy: Math.max(prev.bestAccuracy, val.bestAccuracy),
+          completedAt: Math.max(prev.completedAt, val.completedAt)
+        }
+      : val;
+  }
+
+  const mergedSRS: UserProfile['srs'] = { ...(cloud.srs || {}) };
+  for (const [wid, card] of Object.entries(local.srs || {})) {
+    const prev = mergedSRS[wid];
+    if (!prev || card.nextReviewAt > prev.nextReviewAt) {
+      mergedSRS[wid] = card;
+    }
+  }
+
+  const seenHanzi = new Set<string>();
+  const mergedCustom: VocabWord[] = [];
+  for (const w of [...(cloud.customWords || []), ...(local.customWords || [])]) {
+    if (!seenHanzi.has(w.hanzi)) {
+      seenHanzi.add(w.hanzi);
+      mergedCustom.push(w);
+    }
+  }
+
+  const today = todayKey();
+  const latestDay =
+    (cloud.lastStudyDay || '') >= (local.lastStudyDay || '')
+      ? cloud.lastStudyDay || ''
+      : local.lastStudyDay || '';
+
+  return {
+    ...local,
+    ...cloud,
+    id: user.uid,
+    name:
+      cloud.name && cloud.name !== 'Bạn Học 1'
+        ? cloud.name
+        : user.displayName || local.name || user.email?.split('@')[0] || 'Thành viên',
+    xp: Math.max(local.xp || 0, cloud.xp || 0),
+    dailyXP: latestDay === today ? Math.max(local.dailyXP || 0, cloud.dailyXP || 0) : 0,
+    streak: Math.max(local.streak || 0, cloud.streak || 0),
+    lastStudyDay: latestDay,
+    duoWins: Math.max(local.duoWins || 0, cloud.duoWins || 0),
+    duoMatches: Math.max(local.duoMatches || 0, cloud.duoMatches || 0),
+    completedLessons: mergedLessons,
+    srs: mergedSRS,
+    customWords: mergedCustom
+  };
+}
+
 export function useAppStore() {
   const [profile, setProfile] = useState<UserProfile>(() => loadProfile());
+  const [firebaseConfigured, setFirebaseConfigured] = useState(false);
+  const [firebaseAuth, setFirebaseAuth] = useState<Auth | null>(null);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
+  const dbRef = useRef<Firestore | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  const cloudReadyRef = useRef(false);
+  const profileRef = useRef<UserProfile>(profile);
+  profileRef.current = profile;
+
+  // Save to localStorage + apply theme & speech speed
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
@@ -74,6 +161,64 @@ export function useAppStore() {
     document.documentElement.classList.toggle('dark', profile.darkMode);
     setGlobalSpeechRate(profile.speechRate || 0.72);
   }, [profile]);
+
+  // Initialize Firebase Auth + Cloud Firestore sync lazily on mount
+  useEffect(() => {
+    let unsub: (() => void) | null = null;
+    let active = true;
+
+    initFirebaseClient().then((handle) => {
+      if (!active) return;
+      setFirebaseConfigured(handle.configured);
+      setFirebaseAuth(handle.auth);
+      dbRef.current = handle.db;
+
+      if (handle.configured && handle.auth && handle.db) {
+        unsub = subscribeAuth(handle.auth, async (user) => {
+          if (!active) return;
+          authUserRef.current = user;
+          setAuthUser(user);
+          cloudReadyRef.current = false;
+
+          if (user && dbRef.current) {
+            setCloudSyncStatus('syncing');
+            const cloud = await loadCloudProfile(dbRef.current, user.uid);
+            const merged = mergeProfiles(profileRef.current, cloud, user);
+            setProfile(merged);
+            const ok = await saveCloudProfile(dbRef.current, user.uid, merged);
+            cloudReadyRef.current = true;
+            setCloudSyncStatus(ok ? 'synced' : 'error');
+          } else {
+            setCloudSyncStatus('idle');
+          }
+        });
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, []);
+
+  // Debounced auto-sync to Cloud Firestore whenever profile changes while logged in
+  useEffect(() => {
+    if (!authUser || !dbRef.current || !cloudReadyRef.current) return;
+    const timer = window.setTimeout(async () => {
+      if (!dbRef.current || !authUserRef.current) return;
+      setCloudSyncStatus('syncing');
+      const ok = await saveCloudProfile(dbRef.current, authUserRef.current.uid, profileRef.current);
+      setCloudSyncStatus(ok ? 'synced' : 'error');
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [profile, authUser]);
+
+  const manualCloudSync = useCallback(async () => {
+    if (!dbRef.current || !authUserRef.current) return;
+    setCloudSyncStatus('syncing');
+    const ok = await saveCloudProfile(dbRef.current, authUserRef.current.uid, profileRef.current);
+    setCloudSyncStatus(ok ? 'synced' : 'error');
+  }, []);
 
   const syncCheckin = useCallback((next: UserProfile, activityText?: string) => {
     fetch('/api/checkin', {
@@ -160,29 +305,26 @@ export function useAppStore() {
     setProfile((prev) => ({ ...prev, hearts: prev.maxHearts }));
   }, []);
 
-  const gradeSRS = useCallback(
-    (wordId: string, quality: 1 | 2 | 3 | 4) => {
-      setProfile((prev) => {
-        const updated = reviewSRSCard(prev.srs[wordId], wordId, quality);
-        const today = todayKey();
-        let nextStreak = prev.streak;
-        if (prev.lastStudyDay !== today) {
-          nextStreak = prev.lastStudyDay === yesterdayKey() ? prev.streak + 1 : 1;
-        }
-        const xpGain = quality >= 3 ? 5 : 2;
-        const next: UserProfile = {
-          ...prev,
-          xp: prev.xp + xpGain,
-          dailyXP: prev.lastStudyDay === today ? prev.dailyXP + xpGain : xpGain,
-          streak: nextStreak,
-          lastStudyDay: today,
-          srs: { ...prev.srs, [wordId]: updated }
-        };
-        return next;
-      });
-    },
-    []
-  );
+  const gradeSRS = useCallback((wordId: string, quality: 1 | 2 | 3 | 4) => {
+    setProfile((prev) => {
+      const updated = reviewSRSCard(prev.srs[wordId], wordId, quality);
+      const today = todayKey();
+      let nextStreak = prev.streak;
+      if (prev.lastStudyDay !== today) {
+        nextStreak = prev.lastStudyDay === yesterdayKey() ? prev.streak + 1 : 1;
+      }
+      const xpGain = quality >= 3 ? 5 : 2;
+      const next: UserProfile = {
+        ...prev,
+        xp: prev.xp + xpGain,
+        dailyXP: prev.lastStudyDay === today ? prev.dailyXP + xpGain : xpGain,
+        streak: nextStreak,
+        lastStudyDay: today,
+        srs: { ...prev.srs, [wordId]: updated }
+      };
+      return next;
+    });
+  }, []);
 
   const addCustomWord = useCallback((word: Omit<VocabWord, 'id'>) => {
     const newWord: VocabWord = {
@@ -220,25 +362,38 @@ export function useAppStore() {
           duoMatches: prev.duoMatches + 1,
           duoWins: prev.duoWins + (won ? 1 : 0)
         };
-        syncCheckin(next, won ? `Thắng trận PK 2 người trước ${opponentName} (${score} điểm)` : `Đấu PK 2 người cùng ${opponentName} (${score} điểm)`);
+        syncCheckin(
+          next,
+          won
+            ? `Thắng trận PK trước ${opponentName} (${score} điểm)`
+            : `Đấu PK cùng ${opponentName} (${score} điểm)`
+        );
         return next;
       });
     },
     [syncCheckin]
   );
 
-  const updateSettings = useCallback((patch: Partial<UserProfile>) => {
-    setProfile((prev) => {
-      const next = { ...prev, ...patch };
-      if (patch.name || patch.avatar) {
-        syncCheckin(next);
-      }
-      return next;
-    });
-  }, [syncCheckin]);
+  const updateSettings = useCallback(
+    (patch: Partial<UserProfile>) => {
+      setProfile((prev) => {
+        const next = { ...prev, ...patch };
+        if (patch.name || patch.avatar) {
+          syncCheckin(next);
+        }
+        return next;
+      });
+    },
+    [syncCheckin]
+  );
 
   return {
     profile,
+    firebaseConfigured,
+    firebaseAuth,
+    authUser,
+    cloudSyncStatus,
+    manualCloudSync,
     earnXP,
     completeLesson,
     loseHeart,

@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
+  Cloud,
   Compass,
   Flame,
   GraduationCap,
   Heart,
   Layers,
+  LogIn,
   Moon,
   PenTool,
   Sun,
@@ -25,10 +27,16 @@ import { MockExamView } from './components/MockExamView';
 import { FlashcardView } from './components/FlashcardView';
 import { FloatingTutorBubble } from './components/FloatingTutorBubble';
 import { DuoArenaView } from './components/DuoArenaView';
+import { AuthModal } from './components/AuthModal';
 
 export default function App() {
   const {
     profile,
+    firebaseConfigured,
+    firebaseAuth,
+    authUser,
+    cloudSyncStatus,
+    manualCloudSync,
     earnXP,
     completeLesson,
     loseHeart,
@@ -59,6 +67,7 @@ export default function App() {
 
   const [activeLesson, setActiveLesson] = useState<LessonNode | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile.name);
 
   useEffect(() => {
@@ -197,10 +206,39 @@ export default function App() {
               {profile.darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
             </button>
 
+            {!authUser ? (
+              <button
+                onClick={() => setShowAuthModal(true)}
+                className="px-3 py-1.5 rounded-full bg-[#0f766e] hover:bg-[#115e59] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition"
+                title="Đăng nhập Google hoặc tạo tài khoản để đồng bộ tiến độ"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Đăng nhập</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowAuthModal(true)}
+                className="relative w-9 h-9 rounded-full bg-gradient-to-br from-[#0f766e] to-[#115e59] text-white flex items-center justify-center text-lg shadow-sm hover:scale-105 transition overflow-hidden border-2 border-[#0f766e]"
+                title={`Tài khoản: ${authUser.displayName || authUser.email}`}
+              >
+                {authUser.photoURL ? (
+                  <img
+                    src={authUser.photoURL}
+                    alt={authUser.displayName || 'Avatar'}
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span>{profile.avatar}</span>
+                )}
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-white dark:border-[#0c1212]" />
+              </button>
+            )}
+
             <button
               onClick={() => setShowProfileModal(true)}
-              className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0f766e] to-[#115e59] text-white flex items-center justify-center text-lg shadow-sm hover:scale-105 transition"
-              title={`Hồ sơ: ${profile.name}`}
+              className="w-9 h-9 rounded-full bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] flex items-center justify-center text-base hover:border-[#0f766e] transition"
+              title={`Cài đặt hồ sơ: ${profile.name}`}
             >
               {profile.avatar}
             </button>
@@ -309,6 +347,17 @@ export default function App() {
         />
       )}
 
+      {/* ==================== FIREBASE GOOGLE / EMAIL AUTH MODAL ==================== */}
+      <AuthModal
+        open={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        firebaseConfigured={firebaseConfigured}
+        auth={firebaseAuth}
+        authUser={authUser}
+        cloudSyncStatus={cloudSyncStatus}
+        onManualSync={manualCloudSync}
+      />
+
       {/* ==================== PROFILE & SETTINGS MODAL ==================== */}
       {showProfileModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
@@ -319,6 +368,34 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Cloud Account Shortcut inside Profile Modal */}
+            <button
+              onClick={() => {
+                setShowProfileModal(false);
+                setShowAuthModal(true);
+              }}
+              className="w-full p-3.5 rounded-2xl bg-[#eef7f5] dark:bg-[#162625] border border-[#cce2dc] dark:border-[#243b39] flex items-center justify-between gap-3 text-left hover:border-[#0f766e] transition"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Cloud className="w-5 h-5 text-[#0f766e] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-[#132220] dark:text-white truncate">
+                    {authUser
+                      ? `Đã kết nối: ${authUser.email}`
+                      : 'Đăng nhập Google / Tạo tài khoản'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {authUser
+                      ? 'Tiến độ tự đồng bộ giữa iPhone & máy tính'
+                      : 'Lưu Streak, XP & HSK 3.0 vĩnh viễn trên đám mây'}
+                  </div>
+                </div>
+              </div>
+              <span className="text-xs font-extrabold text-[#0f766e] shrink-0">
+                {authUser ? 'Quản lý →' : 'Mở →'}
+              </span>
+            </button>
 
             <div className="space-y-3">
               <div>

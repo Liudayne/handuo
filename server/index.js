@@ -110,8 +110,48 @@ function getLanAddresses() {
   return addrs;
 }
 
+function parseFirebasePublicConfig() {
+  const rawBlob = (process.env.FIREBASE_WEB_CONFIG || '').trim();
+  const parsed = {};
+
+  if (rawBlob) {
+    try {
+      Object.assign(parsed, JSON.parse(rawBlob));
+    } catch {
+      // Also accept raw JS snippet pasted straight from Firebase Console (e.g. apiKey: "AIza...")
+      const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+      for (const k of keys) {
+        const m = rawBlob.match(new RegExp(`["']?${k}["']?\\s*:\\s*["']([^"']+)["']`));
+        if (m) parsed[k] = m[1].trim();
+      }
+    }
+  }
+
+  const cfg = {
+    apiKey: (process.env.FIREBASE_API_KEY || parsed.apiKey || '').trim(),
+    authDomain: (process.env.FIREBASE_AUTH_DOMAIN || parsed.authDomain || '').trim(),
+    projectId: (process.env.FIREBASE_PROJECT_ID || parsed.projectId || '').trim(),
+    storageBucket: (process.env.FIREBASE_STORAGE_BUCKET || parsed.storageBucket || '').trim(),
+    messagingSenderId: (process.env.FIREBASE_MESSAGING_SENDER_ID || parsed.messagingSenderId || '').trim(),
+    appId: (process.env.FIREBASE_APP_ID || parsed.appId || '').trim()
+  };
+
+  if (cfg.apiKey && cfg.authDomain && cfg.projectId && cfg.appId) {
+    return cfg;
+  }
+  return null;
+}
+
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, status: 'healthy', activeRooms: rooms.size, players: Object.keys(duoBoard.players).length });
+});
+
+app.get('/api/public-config', (req, res) => {
+  const firebase = parseFirebasePublicConfig();
+  res.json({
+    firebaseConfigured: Boolean(firebase),
+    firebase
+  });
 });
 
 app.get('/api/info', (req, res) => {
