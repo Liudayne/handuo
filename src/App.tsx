@@ -338,15 +338,6 @@ export default function App() {
                   />
                 </label>
                 <label className="flex items-center justify-between cursor-pointer py-1">
-                  <span className="font-semibold">Hiện gợi ý âm Hán-Việt</span>
-                  <input
-                    type="checkbox"
-                    checked={profile.showHanViet}
-                    onChange={(e) => updateSettings({ showHanViet: e.target.checked })}
-                    className="w-4 h-4 accent-emerald-500"
-                  />
-                </label>
-                <label className="flex items-center justify-between cursor-pointer py-1">
                   <span className="font-semibold">Mở khóa nhảy cóc tất cả cấp HSK 1–6</span>
                   <input
                     type="checkbox"

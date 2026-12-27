@@ -179,8 +179,6 @@ export const StrokeWriterView: React.FC<Props> = ({ initialHanzi, soundEnabled, 
               <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">{matchedVocab.pinyin}</span>
               <span className="mx-2 text-slate-300">·</span>
               <span className="text-sm font-bold">{matchedVocab.meaning}</span>
-              <span className="mx-2 text-slate-300">·</span>
-              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">Hán-Việt: {matchedVocab.hanViet}</span>
             </div>
           )}
 

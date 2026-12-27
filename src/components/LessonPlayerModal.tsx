@@ -243,9 +243,6 @@ export const LessonPlayerModal: React.FC<Props> = ({
               <div className="text-xl font-extrabold text-slate-800 dark:text-slate-100 mt-2">
                 {current.word.meaning}
               </div>
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                Âm Hán-Việt: <span className="text-amber-600 dark:text-amber-400">{current.word.hanViet}</span>
-              </div>
 
               <div className="flex items-center justify-center gap-3 my-5">
                 <button
@@ -314,14 +311,7 @@ export const LessonPlayerModal: React.FC<Props> = ({
                     </>
                   )}
                   {current.mode === 'vi-to-hanzi' && (
-                    <>
-                      <div className="text-2xl font-extrabold">{current.word.meaning}</div>
-                      {profile.showHanViet && (
-                        <div className="text-sm text-amber-600 dark:text-amber-400 mt-1 font-semibold">
-                          Gợi ý Hán-Việt: {current.word.hanViet}
-                        </div>
-                      )}
-                    </>
+                    <div className="text-2xl font-extrabold">{current.word.meaning}</div>
                   )}
                   {(current.mode === 'audio-to-hanzi' || current.mode === 'audio-to-vi') && (
                     <div className="text-base font-bold text-slate-600 dark:text-slate-300">
@@ -541,8 +531,8 @@ export const LessonPlayerModal: React.FC<Props> = ({
                 <div>
                   <div className="font-extrabold text-emerald-700 dark:text-emerald-300">Chính xác tuyệt đối!</div>
                   <div className="text-xs text-emerald-700/80 dark:text-emerald-300/80">
-                    {current?.type === 'multiple-choice' && profile.showHanViet
-                      ? `${current.word.hanzi} (${current.word.pinyin}) · Hán-Việt: ${current.word.hanViet}`
+                    {current?.type === 'multiple-choice'
+                      ? `${current.word.hanzi} (${current.word.pinyin}) = ${current.word.meaning}`
                       : 'Giữ vững phong độ nhé!'}
                   </div>
                 </div>

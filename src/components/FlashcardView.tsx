@@ -32,7 +32,6 @@ export const FlashcardView: React.FC<Props> = ({
   const [fHanzi, setFHanzi] = useState('');
   const [fPinyin, setFPinyin] = useState('');
   const [fMeaning, setFMeaning] = useState('');
-  const [fHanViet, setFHanViet] = useState('');
   const [fLevel, setFLevel] = useState<HSKLevel>(1);
 
   const allWords = useMemo(() => [...profile.customWords, ...ALL_VOCAB], [profile.customWords]);
@@ -79,7 +78,7 @@ export const FlashcardView: React.FC<Props> = ({
       pinyin: py,
       tones,
       meaning: fMeaning.trim(),
-      hanViet: fHanViet.trim() || 'Tự thêm',
+      hanViet: '',
       level: fLevel,
       topic: 'Bộ từ riêng',
       example: { cn: fHanzi.trim(), pinyin: py, vi: fMeaning.trim() }
@@ -87,7 +86,6 @@ export const FlashcardView: React.FC<Props> = ({
     setFHanzi('');
     setFPinyin('');
     setFMeaning('');
-    setFHanViet('');
     setShowAddModal(false);
   };
 
@@ -250,9 +248,6 @@ export const FlashcardView: React.FC<Props> = ({
                     <div className="text-2xl sm:text-3xl font-extrabold text-emerald-700 dark:text-emerald-300">
                       {currentCard.meaning}
                     </div>
-                    <div className="text-sm font-semibold text-amber-600 dark:text-amber-400 mt-1">
-                      Hán-Việt: {currentCard.hanViet}
-                    </div>
                   </div>
 
                   <div className="rounded-2xl bg-white/90 dark:bg-slate-800/80 border border-emerald-200 dark:border-slate-700 p-4">
@@ -318,7 +313,7 @@ export const FlashcardView: React.FC<Props> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tra chữ Hán, Pinyin, nghĩa tiếng Việt hoặc âm Hán-Việt…"
+              placeholder="Tra chữ Hán, Pinyin hoặc nghĩa tiếng Việt…"
               className="w-full pl-11 pr-4 py-3 rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 focus:border-emerald-500 outline-none text-sm font-medium"
             />
           </div>
@@ -344,7 +339,7 @@ export const FlashcardView: React.FC<Props> = ({
                     </div>
                     <div className="text-sm font-bold text-slate-800 dark:text-slate-100">{w.meaning}</div>
                     <div className="text-xs text-slate-500">
-                      Hán-Việt: <span className="text-amber-600 dark:text-amber-400 font-semibold">{w.hanViet}</span>
+                      <span>{w.topic}</span>
                       {srs && (
                         <span className="ml-2 text-emerald-600 dark:text-emerald-400">
                           · Ôn lại sau {formatIntervalLabel(srs.intervalDays)}
@@ -418,25 +413,17 @@ export const FlashcardView: React.FC<Props> = ({
                 placeholder="Nghĩa tiếng Việt (VD: Trà sữa)"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
               />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={fHanViet}
-                  onChange={(e) => setFHanViet(e.target.value)}
-                  placeholder="Âm Hán-Việt (VD: Nãi trà)"
-                  className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
-                />
-                <select
-                  value={fLevel}
-                  onChange={(e) => setFLevel(Number(e.target.value) as HSKLevel)}
-                  className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold"
-                >
-                  {[1, 2, 3, 4, 5, 6].map((lv) => (
-                    <option key={lv} value={lv}>
-                      HSK {lv}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <select
+                value={fLevel}
+                onChange={(e) => setFLevel(Number(e.target.value) as HSKLevel)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold"
+              >
+                {[1, 2, 3, 4, 5, 6].map((lv) => (
+                  <option key={lv} value={lv}>
+                    Cấp độ: HSK {lv}
+                  </option>
+                ))}
+              </select>
             </div>
             <button type="submit" className="btn-duo-primary w-full py-3">
               Lưu vào bộ thẻ SRS
