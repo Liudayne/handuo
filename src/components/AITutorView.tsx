@@ -407,6 +407,7 @@ export const AITutorView: React.FC<Props> = ({
       mode === 'bilingual' ? cleanBilingualForTTS(fullText) : extractChineseForTTS(fullText) || fullText;
     setSpeakingMsgId(key);
     speakChinese(textToSpeak, {
+      hd: true,
       bilingual: mode === 'bilingual',
       slow: mode === 'slow',
       onEnd: () => setSpeakingMsgId((cur) => (cur === key ? null : cur))
@@ -1445,6 +1446,7 @@ export const AITutorView: React.FC<Props> = ({
                       recorderRef.current?.cancel();
                       setCallPhase('speaking');
                       speakChinese(liveReply.cn, {
+                        hd: true,
                         onEnd: () => {
                           if (liveCallOpenRef.current) setCallPhase('paused');
                         }
@@ -1496,6 +1498,7 @@ export const AITutorView: React.FC<Props> = ({
                 recorderRef.current?.cancel();
                 setCallPhase('speaking');
                 speakChinese(liveReply.cn, {
+                  hd: true,
                   slow: true,
                   onEnd: () => {
                     if (liveCallOpenRef.current) setCallPhase('paused');

@@ -239,7 +239,7 @@ function unlockAudioElement() {
 
 export function speakChinese(
   text: string,
-  options?: { slow?: boolean; rate?: number; bilingual?: boolean; onEnd?: () => void; voice?: string }
+  options?: { slow?: boolean; rate?: number; bilingual?: boolean; hd?: boolean; onEnd?: () => void; voice?: string }
 ) {
   const cleanText = text.trim();
   if (typeof window === 'undefined' || !cleanText) {
@@ -248,9 +248,18 @@ export function speakChinese(
   }
 
   stopSpeaking();
+  const seq = speakSeq;
+
+  // Instant 0ms local playback for study drills (Pinyin, 4 Tones, Flashcards, Lessons, Quiz)
+  // so rapid taps feel snappy and never waste Gemini API quota.
+  // Use Google Gemini HD Aoede voice when `hd: true` or `bilingual: true` (Tiểu Mạn AI)!
+  if (!options?.hd && !options?.bilingual) {
+    speakWithBrowserFallback(cleanText, seq, options);
+    return;
+  }
+
   // Synchronously unlock iOS Safari <audio> inside the user's click/tap before async /api/tts fetch!
   if (!audioElUnlocked) unlockAudioElement();
-  const seq = speakSeq;
   const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate, options?.bilingual);
   const voice = options?.voice || 'Aoede';
   const cacheKey = `${voice}::${cleanText}`;
