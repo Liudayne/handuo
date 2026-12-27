@@ -266,6 +266,135 @@ app.get('/api/squads/:code', (req, res) => {
   res.json({ ok: true, squad: serializeSquad(squad) });
 });
 
+// ================= AI CHINESE TUTOR (GEMINI API — SERVER SIDE) =================
+
+const aiRateWindow = new Map(); // ip -> { count, resetAt }
+
+function checkAiRateLimit(ip) {
+  const now = Date.now();
+  const entry = aiRateWindow.get(ip);
+  if (!entry || now > entry.resetAt) {
+    aiRateWindow.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (entry.count >= 30) return false;
+  entry.count += 1;
+  return true;
+}
+
+app.get('/api/ai-status', (req, res) => {
+  res.json({
+    configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim())
+  });
+});
+
+app.post('/api/ai-chat', async (req, res) => {
+  const ip = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() || req.socket.remoteAddress || 'local';
+  if (!checkAiRateLimit(ip)) {
+    return res.status(429).json({ error: 'Bạn nhắn nhanh quá, đợi chút xíu rồi nói tiếp nhé!' });
+  }
+
+  const { messages = [], level = 1, scenario = 'Trò chuyện tự do', userKey = '' } = req.body || {};
+  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
+  if (!apiKey) {
+    return res.status(400).json({
+      code: 'NO_API_KEY',
+      error: 'Chưa cấu hình GEMINI_API_KEY trên Render (hoặc nhập key cá nhân).'
+    });
+  }
+
+  const hskDesc =
+    Number(level) <= 1
+      ? 'HSK 1 (rất cơ bản: câu siêu ngắn 4–10 chữ Hán, từ vựng dễ nhất)'
+      : Number(level) === 2
+      ? 'HSK 2 (cơ bản: câu ngắn 6–14 chữ, sinh hoạt hàng ngày)'
+      : Number(level) === 3
+      ? 'HSK 3 (sơ trung cấp: câu tự nhiên 10–18 chữ)'
+      : Number(level) === 4
+      ? 'HSK 4 (trung cấp: hội thoại tự nhiên, biểu đạt cảm xúc rõ ràng)'
+      : `HSK ${level} (nâng cao: ngôn ngữ phong phú, có thể lồng thành ngữ tự nhiên)`;
+
+  const systemInstruction = `Bạn là Tiểu Mạn (小曼), gia sư tiếng Trung thân thiện, vui tính chuyên dạy người Việt Nam nói chuyện tiếng Trung tự nhiên.
+- Trình độ người học hiện tại: ${hskDesc}.
+- Chủ đề đóng vai hiện tại: "${scenario}".
+- Quy tắc:
+  1. Trả lời bằng tiếng Trung giản thể (cn) phù hợp đúng cấp độ HSK, thân thiện và luôn kết thúc bằng một câu hỏi ngắn để kéo dài hội thoại.
+  2. Nếu người học nhắn bằng tiếng Việt (ví dụ hỏi "câu này nói sao?"), hãy giải thích/hướng dẫn ngắn gọn trong mục "correction" và tiếp tục hội thoại bằng tiếng Trung dễ hiểu.
+  3. Nếu người học nhắn bằng tiếng Trung hoặc Pinyin mà có lỗi ngữ pháp/từ vựng/thanh điệu, hãy sửa nhẹ nhàng bằng tiếng Việt trong "correction". Nếu câu của họ đã đúng tự nhiên, khen ngắn 1 câu (hoặc để chuỗi rỗng nếu mới chào mở đầu).
+  4. Luôn gợi ý 2 đến 3 câu trả lời tiếp theo (suggestions) phù hợp trình độ để người học tập đọc theo hoặc bấm gửi.
+  5. BẮT BUỘC chỉ trả về đúng JSON hợp lệ theo cấu trúc sau (không bọc markdown, không giải thích ngoài JSON):
+{
+  "cn": "Câu trả lời tiếng Trung giản thể",
+  "pinyin": "Pinyin có dấu thanh điệu chuẩn",
+  "vi": "Dịch nghĩa tiếng Việt tự nhiên",
+  "correction": "Nhận xét / sửa lỗi bằng tiếng Việt (hoặc chuỗi rỗng)",
+  "suggestions": [
+    { "cn": "Câu gợi ý 1", "pinyin": "Pinyin 1", "vi": "Nghĩa Việt 1" },
+    { "cn": "Câu gợi ý 2", "pinyin": "Pinyin 2", "vi": "Nghĩa Việt 2" }
+  ]
+}`;
+
+  const recent = Array.isArray(messages) ? messages.slice(-12) : [];
+  const contents = recent.map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: String(m.text || '').slice(0, 600) }]
+  }));
+
+  if (contents.length === 0) {
+    contents.push({
+      role: 'user',
+      parts: [{ text: `Hãy chào mở đầu hội thoại bằng tiếng Trung cho chủ đề "${scenario}" ở trình độ HSK ${level}.` }]
+    });
+  }
+
+  const payload = {
+    system_instruction: { parts: [{ text: systemInstruction }] },
+    contents,
+    generationConfig: {
+      temperature: 0.75,
+      maxOutputTokens: 700,
+      responseMimeType: 'application/json'
+    }
+  };
+
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  let lastError = 'Không gọi được Gemini AI.';
+
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        lastError = data?.error?.message || `Gemini HTTP ${r.status}`;
+        continue;
+      }
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+      return res.json({
+        ok: true,
+        model,
+        reply: {
+          cn: String(parsed.cn || '你好！我们开始练习吧！'),
+          pinyin: String(parsed.pinyin || 'Nǐ hǎo! Wǒmen kāishǐ liànxí ba!'),
+          vi: String(parsed.vi || 'Xin chào! Chúng mình bắt đầu luyện tập nhé!'),
+          correction: String(parsed.correction || ''),
+          suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 3) : []
+        }
+      });
+    } catch (err) {
+      lastError = err?.message || String(err);
+    }
+  }
+
+  return res.status(502).json({ error: `Lỗi kết nối AI: ${lastError}` });
+});
+
 // Serve built production frontend if dist exists
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));

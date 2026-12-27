@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
+  Bot,
   Compass,
   Ear,
   Flame,
@@ -23,6 +24,7 @@ import { FlashcardView } from './components/FlashcardView';
 import { StrokeWriterView } from './components/StrokeWriterView';
 import { ToneLabView } from './components/ToneLabView';
 import { DialogueView } from './components/DialogueView';
+import { AITutorView } from './components/AITutorView';
 import { DuoArenaView } from './components/DuoArenaView';
 
 export default function App() {
@@ -61,11 +63,12 @@ export default function App() {
 
   const navItems: Array<{ id: AppTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
     { id: 'path', label: 'Lộ trình 0→HSK6', shortLabel: 'Học', icon: <Compass className="w-5 h-5" /> },
-    { id: 'flashcards', label: 'Flashcard SRS', shortLabel: 'Thẻ từ', icon: <BookOpen className="w-5 h-5" /> },
+    { id: 'flashcards', label: 'Flashcard SRS', shortLabel: 'Thẻ', icon: <BookOpen className="w-5 h-5" /> },
     { id: 'writing', label: 'Tập viết nét', shortLabel: 'Viết', icon: <PenTool className="w-5 h-5" /> },
     { id: 'tones', label: 'Pinyin & Thanh', shortLabel: 'Thanh', icon: <Ear className="w-5 h-5" /> },
-    { id: 'dialogues', label: 'Hội thoại', shortLabel: 'Nói', icon: <MessageCircle className="w-5 h-5" /> },
-    { id: 'duo', label: 'Học nhóm & PK', shortLabel: 'Nhóm PK', icon: <Swords className="w-5 h-5" /> }
+    { id: 'dialogues', label: 'Hội thoại', shortLabel: 'Mẫu', icon: <MessageCircle className="w-5 h-5" /> },
+    { id: 'ai', label: 'AI Nói Chuyện', shortLabel: 'AI', icon: <Bot className="w-5 h-5" /> },
+    { id: 'duo', label: 'Học nhóm & PK', shortLabel: 'Nhóm', icon: <Swords className="w-5 h-5" /> }
   ];
 
   const handlePracticeWriting = (hanzi: string) => {
@@ -242,6 +245,10 @@ export default function App() {
 
           {activeTab === 'dialogues' && (
             <DialogueView soundEnabled={profile.soundEnabled} onEarnXP={earnXP} />
+          )}
+
+          {activeTab === 'ai' && (
+            <AITutorView soundEnabled={profile.soundEnabled} onEarnXP={earnXP} />
           )}
 
           {activeTab === 'duo' && (
