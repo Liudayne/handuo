@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Brain,
   CheckCircle2,
@@ -17,7 +18,8 @@ import {
   X
 } from 'lucide-react';
 import { HSKLevel } from '../types';
-import { playSFX, speakChinese, stopSpeaking } from '../utils/audio';
+import { playSFX, primeSpeech, speakChinese, stopSpeaking } from '../utils/audio';
+import { RecordedVoiceClip, startVoiceRecording, VoiceRecorderController } from '../utils/voiceRecorder';
 
 interface Props {
   userName: string;
@@ -247,20 +249,6 @@ const LOCAL_KEY_STORAGE = 'handuo_user_gemini_key';
 const MEMORY_STORAGE = 'handuo_ai_memory_v1';
 const CORRECTION_STORAGE = 'handuo_ai_correction_v1';
 
-interface SpeechRecEvent {
-  results: ArrayLike<ArrayLike<{ transcript: string }>>;
-}
-interface SpeechRecInstance {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: ((ev: SpeechRecEvent) => void) | null;
-  onerror: ((ev: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
 type CallPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | 'paused';
 
 /** Extract pure Chinese phrases from a bilingual reply so zh-CN TTS reads cleanly without mangling Vietnamese words */
@@ -312,12 +300,14 @@ export const AITutorView: React.FC<Props> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  // Voice mic
+  // Real-audio MediaRecorder mic (iOS Safari + Android + Desktop proof!)
   const [isListening, setIsListening] = useState(false);
-  const [micLang, setMicLang] = useState<'zh-CN' | 'vi-VN'>('zh-CN');
-  const micLangRef = useRef<'zh-CN' | 'vi-VN'>('zh-CN');
-  micLangRef.current = micLang;
-  const recRef = useRef<SpeechRecInstance | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
+  const [speechDetected, setSpeechDetected] = useState(false);
+  const [autoSendSilence, setAutoSendSilence] = useState(true);
+  const autoSendSilenceRef = useRef(true);
+  autoSendSilenceRef.current = autoSendSilence;
+  const recorderRef = useRef<VoiceRecorderController | null>(null);
 
   // Full-screen Hands-Free Voice Call state
   const [liveCallOpen, setLiveCallOpen] = useState(false);
@@ -352,7 +342,7 @@ export const AITutorView: React.FC<Props> = ({
       .catch(() => setServerConfigured(false));
 
     return () => {
-      recRef.current?.stop();
+      recorderRef.current?.cancel();
       stopSpeaking();
     };
   }, []);
@@ -491,90 +481,189 @@ export const AITutorView: React.FC<Props> = ({
     }
   };
 
-  // ================= HANDS-FREE LIVE VOICE CALL (FAST LOW-THINKING) =================
-  const beginMic = (inLiveCall: boolean) => {
-    const w = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecInstance;
-      webkitSpeechRecognition?: new () => SpeechRecInstance;
-    };
-    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SR) {
-      setErrorMsg('Trình duyệt này chưa hỗ trợ ghi âm giọng nói.');
-      if (inLiveCall) setCallPhase('paused');
-      return;
-    }
+  // ================= REAL-AUDIO VOICE (MediaRecorder -> Gemini Native Audio) =================
+  const beginMic = async (inLiveCall: boolean) => {
+    stopSpeaking();
+    recorderRef.current?.cancel();
+    recorderRef.current = null;
 
-    try {
-      stopSpeaking();
-      recRef.current?.stop();
-      const rec = new SR();
-      rec.lang = micLangRef.current;
-      rec.interimResults = true;
-      rec.continuous = false;
+    setErrorMsg(null);
+    setSpeechDetected(false);
+    setMicLevel(0);
 
-      let heard = '';
-      rec.onresult = (ev) => {
-        let s = '';
-        for (let i = 0; i < ev.results.length; i++) s += ev.results[i][0].transcript;
-        heard = s;
-        if (inLiveCall) setLiveHeard(s);
-        else setInput(s);
-      };
-      rec.onerror = () => {
+    // Small pause after stopping TTS so iOS Safari cleanly releases playback audio session
+    await new Promise((r) => window.setTimeout(r, 120));
+    if (inLiveCall && !liveCallOpenRef.current) return;
+
+    let detectedVoice = false;
+
+    const controller = await startVoiceRecording({
+      autoStopOnSilence: inLiveCall ? autoSendSilenceRef.current : false,
+      silenceMs: 1350,
+      maxDurationMs: inLiveCall ? 14000 : 18000,
+      onLevel: (lvl) => setMicLevel(lvl),
+      onSpeechDetected: () => {
+        detectedVoice = true;
+        setSpeechDetected(true);
+      },
+      onError: (msg) => {
         setIsListening(false);
+        setMicLevel(0);
+        setErrorMsg(msg);
         if (inLiveCall) setCallPhase('paused');
-      };
-      rec.onend = () => {
+      },
+      onFinished: (clip, reason) => {
+        recorderRef.current = null;
         setIsListening(false);
-        const text = heard.trim();
-        if (!text) {
+        setMicLevel(0);
+        setSpeechDetected(false);
+
+        if (reason === 'cancel') return;
+
+        // If hands-free timed out after 14s of total silence, pause cleanly instead of wasting a request
+        if (inLiveCall && reason === 'max' && !detectedVoice) {
+          if (liveCallOpenRef.current) setCallPhase('paused');
+          return;
+        }
+
+        if (!clip || reason === 'empty') {
+          setErrorMsg('Chưa thu được tiếng — bạn giữ lâu hơn 1 chút và nói rõ vào micro nhé!');
           if (inLiveCall && liveCallOpenRef.current) setCallPhase('paused');
           return;
         }
-        if (inLiveCall) sendLiveVoiceTurn(text);
-        else sendStreamingMessage(text);
-      };
 
-      recRef.current = rec;
+        if (inLiveCall) {
+          sendLiveAudioTurn(clip);
+        } else {
+          sendChatAudioMessage(clip);
+        }
+      }
+    });
+
+    if (controller) {
+      recorderRef.current = controller;
       setIsListening(true);
-      setErrorMsg(null);
       if (inLiveCall) {
-        setLiveHeard('');
         setCallPhase('listening');
       }
-      rec.start();
-    } catch {
-      setIsListening(false);
-      if (inLiveCall) setCallPhase('paused');
     }
   };
 
-  const sendLiveVoiceTurn = async (spoken: string) => {
-    setCallPhase('thinking');
-    callHistoryRef.current = [...callHistoryRef.current, { role: 'user' as const, text: spoken }].slice(-10);
+  const sendChatAudioMessage = async (clip: RecordedVoiceClip) => {
+    if (isStreaming) return;
+    const userMsgId = `u-voice-${Date.now()}`;
+    const aiMsgId = `ai-voice-${Date.now()}`;
+    const historyToSend = activeMessages.map((m) => ({ role: m.role, text: m.text }));
+
+    setActiveMessages((prev) => [
+      ...prev,
+      { id: userMsgId, role: 'user', text: '🎙️ Đang gửi giọng nói…' },
+      { id: aiMsgId, role: 'assistant', text: '', streaming: true }
+    ]);
+    setIsStreaming(true);
+    setErrorMsg(null);
 
     try {
-      const res = await fetch('/api/ai-chat', {
+      const res = await fetch('/api/ai-voice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: callHistoryRef.current,
+          audioBase64: clip.base64,
+          audioMimeType: clip.mimeType,
+          messages: historyToSend,
           level,
+          mode: tabMode,
           scenario: activeScenario.title,
+          missionGoal: currentMission?.title || 'Kết thúc hội thoại tự nhiên',
           correctionMode,
           memory: memoryText,
+          userName,
           userKey: userKey || undefined
         })
       });
-      const data = await res.json();
+
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(data.error || 'Lỗi AI');
+        if (data.code === 'NO_API_KEY') setShowKeyBox(true);
+        setErrorMsg(data.error || `Lỗi AI nghe giọng nói (HTTP ${res.status})`);
+        setActiveMessages((prev) => prev.filter((m) => m.id !== userMsgId && m.id !== aiMsgId));
+        return;
+      }
+
+      const heardText = data.heard ? `🎙️ ${data.heard}` : '🎙️ (Tin nhắn giọng nói)';
+      const replyText = String(data.replyText || '你好！').trim();
+
+      setActiveMessages((prev) =>
+        prev.map((m) => {
+          if (m.id === userMsgId) return { ...m, text: heardText };
+          if (m.id === aiMsgId) return { ...m, text: replyText, streaming: false };
+          return m;
+        })
+      );
+
+      onEarnXP(5);
+
+      if (tabMode === 'mission' && data.missionDone && !allMissionsDone) {
+        const nextIdx = missionIdx + 1;
+        setMissionIdx(nextIdx);
+        setShowHint(false);
+        playSFX(nextIdx >= activeScenario.missions.length ? 'complete' : 'correct', soundEnabled);
+        if (nextIdx >= activeScenario.missions.length) {
+          onEarnXP(25, `Hoàn thành nhập vai "${activeScenario.title}" cùng Tiểu Mạn AI!`);
+        }
+      }
+
+      const cn = extractChineseForTTS(replyText);
+      if (cn) speakChinese(cn);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Mất kết nối tới server.');
+      setActiveMessages((prev) => prev.filter((m) => m.id !== userMsgId && m.id !== aiMsgId));
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  const sendLiveAudioTurn = async (clip: RecordedVoiceClip) => {
+    setCallPhase('thinking');
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch('/api/ai-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64: clip.base64,
+          audioMimeType: clip.mimeType,
+          messages: callHistoryRef.current,
+          level,
+          mode: 'call',
+          scenario: activeScenario.title,
+          correctionMode,
+          memory: memoryText,
+          userName,
+          userKey: userKey || undefined
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!liveCallOpenRef.current) return;
+
+      if (!res.ok) {
+        if (data.code === 'NO_API_KEY') setShowKeyBox(true);
+        setErrorMsg(data.error || `Lỗi AI (HTTP ${res.status})`);
         setCallPhase('paused');
         return;
       }
 
+      const heard = String(data.heard || '').trim();
       const r = data.reply;
+      if (heard) {
+        setLiveHeard(heard);
+        callHistoryRef.current = [...callHistoryRef.current, { role: 'user' as const, text: heard }].slice(-10);
+      } else {
+        setLiveHeard('(Chưa nghe rõ lời — bạn nói to gần micro hơn nhé!)');
+      }
       callHistoryRef.current = [...callHistoryRef.current, { role: 'assistant' as const, text: String(r.cn || '') }].slice(-10);
+
       setLiveReply(r);
       onEarnXP(5);
 
@@ -583,9 +672,13 @@ export const AITutorView: React.FC<Props> = ({
         speakChinese(r.cn, {
           onEnd: () => {
             if (liveCallOpenRef.current) {
-              setTimeout(() => {
-                if (liveCallOpenRef.current) beginMic(true);
-              }, 260);
+              if (autoSendSilenceRef.current) {
+                window.setTimeout(() => {
+                  if (liveCallOpenRef.current) beginMic(true);
+                }, 220);
+              } else {
+                setCallPhase('paused');
+              }
             }
           }
         });
@@ -597,6 +690,7 @@ export const AITutorView: React.FC<Props> = ({
   };
 
   const startLiveCall = () => {
+    primeSpeech();
     setLiveCallOpen(true);
     liveCallOpenRef.current = true;
     setErrorMsg(null);
@@ -605,9 +699,9 @@ export const AITutorView: React.FC<Props> = ({
     speakChinese(liveReply.cn, {
       onEnd: () => {
         if (liveCallOpenRef.current) {
-          setTimeout(() => {
+          window.setTimeout(() => {
             if (liveCallOpenRef.current) beginMic(true);
-          }, 260);
+          }, 220);
         }
       }
     });
@@ -618,13 +712,17 @@ export const AITutorView: React.FC<Props> = ({
     setLiveCallOpen(false);
     setCallPhase('idle');
     setIsListening(false);
-    recRef.current?.stop();
+    setMicLevel(0);
+    recorderRef.current?.cancel();
+    recorderRef.current = null;
     stopSpeaking();
   };
 
   const handleOrbTap = () => {
-    if (callPhase === 'listening') recRef.current?.stop();
-    else if (callPhase === 'speaking') {
+    primeSpeech();
+    if (callPhase === 'listening') {
+      recorderRef.current?.stopNow();
+    } else if (callPhase === 'speaking') {
       stopSpeaking();
       beginMic(true);
     } else if (callPhase === 'paused' || callPhase === 'idle') {
@@ -967,46 +1065,56 @@ export const AITutorView: React.FC<Props> = ({
             >
               <button
                 type="button"
-                onClick={() => setMicLang((l) => (l === 'zh-CN' ? 'vi-VN' : 'zh-CN'))}
-                className="px-2 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-extrabold shrink-0"
-                title="Đổi ngôn ngữ Micro (Tiếng Trung / Tiếng Việt)"
-              >
-                {micLang === 'zh-CN' ? '🇨🇳' : '🇻🇳'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => (isListening ? recRef.current?.stop() : beginMic(false))}
-                className={`p-2.5 rounded-xl border-b-2 transition shrink-0 ${
+                disabled={isStreaming}
+                onClick={() => {
+                  primeSpeech();
+                  if (isListening) recorderRef.current?.stopNow();
+                  else beginMic(false);
+                }}
+                className={`px-3 py-2.5 rounded-xl border-b-2 transition shrink-0 flex items-center gap-1.5 text-xs font-extrabold ${
                   isListening
                     ? 'bg-rose-500 border-rose-700 text-white animate-pulse'
                     : 'bg-slate-100 dark:bg-slate-800 hover:bg-rose-100 text-rose-600'
                 }`}
-                title="Bấm mic để nói"
+                title={isListening ? 'Bấm lần nữa để gửi giọng nói' : 'Bấm để nói (tự hiểu tiếng Trung & tiếng Việt)'}
               >
                 {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                {isListening && <span>Gửi</span>}
               </button>
 
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={
-                  isListening
-                    ? micLang === 'zh-CN'
-                      ? 'Đang nghe tiếng Trung…'
-                      : 'Đang nghe tiếng Việt…'
-                    : 'Nhắn cho Tiểu Mạn (Việt hoặc Trung đều được)…'
-                }
-                className="flex-1 px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm outline-none focus:border-emerald-500 font-hanzi"
-              />
+              {isListening ? (
+                <div className="flex-1 px-3.5 py-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-rose-600 dark:text-rose-300 truncate">
+                    🎙️ Đang thu giọng (Việt/Trung)… nói xong bấm Gửi
+                  </span>
+                  <div className="flex items-end gap-0.5 h-4 shrink-0">
+                    {[0.4, 0.75, 1, 0.7, 0.45].map((m, i) => (
+                      <span
+                        key={i}
+                        className="w-1 rounded-full bg-rose-500 transition-all duration-75"
+                        style={{ height: `${Math.max(4, Math.round(4 + micLevel * 12 * m))}px` }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="Nhắn cho Tiểu Mạn (Việt hoặc Trung đều được)…"
+                  className="flex-1 px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm outline-none focus:border-emerald-500 font-hanzi"
+                />
+              )}
 
-              <button
-                type="submit"
-                disabled={!input.trim() || isStreaming}
-                className="btn-duo-primary px-4 py-2.5 text-sm shrink-0 disabled:opacity-40"
-              >
-                <Send className="w-4 h-4" />
-              </button>
+              {!isListening && (
+                <button
+                  type="submit"
+                  disabled={!input.trim() || isStreaming}
+                  className="btn-duo-primary px-4 py-2.5 text-sm shrink-0 disabled:opacity-40"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              )}
             </form>
           </div>
         </div>
@@ -1084,9 +1192,11 @@ export const AITutorView: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Memory & Correction Strictness Modal ("Tiểu Mạn nhớ gì") */}
-      {showMemoryModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      {/* Memory & Correction Strictness Modal ("Tiểu Mạn nhớ gì") — rendered via Portal so it is always true full-screen */}
+      {showMemoryModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 max-w-md w-full p-6 space-y-5 shadow-2xl animate-pop">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold flex items-center gap-2">
@@ -1145,12 +1255,15 @@ export const AITutorView: React.FC<Props> = ({
               Lưu & Đóng
             </button>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
-      {/* Full-Screen Hands-Free Live Voice Call Overlay */}
-      {liveCallOpen && (
-        <div className="fixed inset-0 z-50 bg-gradient-to-b from-[#0b1021] via-[#111833] to-[#0a0f1c] text-white flex flex-col justify-between p-6">
+      {/* Full-Screen Hands-Free Live Voice Call Overlay — rendered via Portal so it never clips inside drawer */}
+      {liveCallOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[70] bg-gradient-to-b from-[#0b1021] via-[#111833] to-[#0a0f1c] text-white flex flex-col justify-between p-6">
           <div className="flex items-center justify-between max-w-xl w-full mx-auto pt-2">
             <div>
               <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
@@ -1161,46 +1274,79 @@ export const AITutorView: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="flex-1 flex flex-col items-center justify-center max-w-xl w-full mx-auto gap-7 text-center">
+          <div className="flex-1 flex flex-col items-center justify-center max-w-xl w-full mx-auto gap-6 text-center">
             <button onClick={handleOrbTap} className="relative flex items-center justify-center focus:outline-none">
               <div
-                className={`absolute w-52 h-52 rounded-full blur-2xl transition-all duration-500 ${
+                className={`absolute w-52 h-52 rounded-full blur-2xl transition-all duration-150 ${
                   callPhase === 'listening'
-                    ? 'bg-emerald-500/45 scale-110 animate-pulse'
+                    ? 'bg-emerald-500/50'
                     : callPhase === 'speaking'
                     ? 'bg-indigo-500/50 scale-115 animate-pulse'
                     : callPhase === 'thinking'
                     ? 'bg-amber-400/35 animate-spin'
                     : 'bg-slate-500/20'
                 }`}
+                style={
+                  callPhase === 'listening'
+                    ? { transform: `scale(${1 + micLevel * 0.45})` }
+                    : undefined
+                }
               />
               <div
-                className={`relative w-40 h-40 rounded-full flex flex-col items-center justify-center shadow-2xl border-2 border-white/25 transition-all duration-300 ${
+                className={`relative w-44 h-44 rounded-full flex flex-col items-center justify-center shadow-2xl border-2 border-white/25 transition-all duration-150 ${
                   callPhase === 'listening'
-                    ? 'bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-600 scale-105'
+                    ? 'bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-600'
                     : callPhase === 'speaking'
                     ? 'bg-gradient-to-br from-violet-500 via-indigo-500 to-sky-500 scale-105'
                     : callPhase === 'thinking'
                     ? 'bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500'
                     : 'bg-gradient-to-br from-slate-600 to-slate-800'
                 }`}
+                style={
+                  callPhase === 'listening'
+                    ? { transform: `scale(${1.02 + micLevel * 0.14})` }
+                    : undefined
+                }
               >
-                <span className="text-5xl">
-                  {callPhase === 'listening' ? '🎙️' : callPhase === 'speaking' ? '🗣️' : callPhase === 'thinking' ? '⚡' : '👆'}
-                </span>
-                <span className="text-[11px] font-extrabold uppercase tracking-wider mt-2 text-white/95">
-                  {callPhase === 'listening' && (micLang === 'zh-CN' ? 'Đang nghe tiếng Trung' : 'Đang nghe tiếng Việt')}
+                {callPhase === 'listening' ? (
+                  <div className="flex items-center justify-center gap-1.5 h-12">
+                    {[0.45, 0.8, 1, 0.8, 0.45].map((m, i) => (
+                      <span
+                        key={i}
+                        className="w-2 rounded-full bg-white transition-all duration-75"
+                        style={{ height: `${Math.max(10, Math.round(10 + micLevel * 38 * m))}px` }}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-5xl">
+                    {callPhase === 'speaking' ? '🗣️' : callPhase === 'thinking' ? '⚡' : '🎙️'}
+                  </span>
+                )}
+                <span className="text-[11px] font-extrabold uppercase tracking-wider mt-2 text-white/95 px-3">
+                  {callPhase === 'listening' &&
+                    (speechDetected ? 'Đang nghe bạn nói…' : 'Nói Việt hoặc Trung')}
                   {callPhase === 'speaking' && 'Tiểu Mạn đang nói'}
-                  {callPhase === 'thinking' && 'Đang đáp…'}
+                  {callPhase === 'thinking' && 'Tiểu Mạn đang nghe…'}
                   {(callPhase === 'paused' || callPhase === 'idle') && 'Chạm để nói tiếp'}
                 </span>
               </div>
             </button>
 
+            <div className="text-xs text-white/65 -mt-2">
+              {callPhase === 'listening' &&
+                (autoSendSilence
+                  ? 'Ngừng nói 1.3 giây sẽ tự gửi · hoặc chạm hình tròn để gửi ngay'
+                  : 'Nói xong chạm hình tròn hoặc nút Gửi ngay')}
+              {callPhase === 'speaking' && 'Chạm hình tròn bất cứ lúc nào để ngắt lời và nói tiếp'}
+              {callPhase === 'thinking' && 'Gemini AI đang phân tích giọng & phát âm của bạn…'}
+              {(callPhase === 'paused' || callPhase === 'idle') && 'Bấm hình tròn ở giữa để bắt đầu nói chuyện'}
+            </div>
+
             <div className="w-full space-y-3 min-h-[140px]">
-              {callPhase === 'listening' && liveHeard && (
-                <div className="inline-block px-4 py-2 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-hanzi text-lg font-bold">
-                  “{liveHeard}”
+              {liveHeard && (
+                <div className="inline-block px-4 py-1.5 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-hanzi text-sm font-bold">
+                  Bạn nói: “{liveHeard}”
                 </div>
               )}
 
@@ -1225,16 +1371,20 @@ export const AITutorView: React.FC<Props> = ({
 
           <div className="max-w-md w-full mx-auto pb-4 flex items-center justify-around gap-3">
             <button
-              onClick={() => setMicLang((l) => (l === 'zh-CN' ? 'vi-VN' : 'zh-CN'))}
-              className="flex flex-col items-center gap-1 px-3 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-bold min-w-[74px]"
+              onClick={() => setAutoSendSilence((v) => !v)}
+              className={`flex flex-col items-center gap-1 px-3 py-2.5 rounded-2xl text-xs font-bold min-w-[74px] ${
+                autoSendSilence ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200' : 'bg-white/10'
+              }`}
+              title="Bật để ngừng nói tự gửi rảnh tay, tắt nếu ở nơi ồn ào"
             >
-              <span className="text-xl">{micLang === 'zh-CN' ? '🇨🇳' : '🇻🇳'}</span>
-              <span>{micLang === 'zh-CN' ? 'Nói Trung' : 'Nói Việt'}</span>
+              <span className="text-xl">{autoSendSilence ? '✨' : '✋'}</span>
+              <span>{autoSendSilence ? 'Rảnh tay' : 'Chạm gửi'}</span>
             </button>
 
             <button
               onClick={() => {
-                recRef.current?.stop();
+                primeSpeech();
+                recorderRef.current?.cancel();
                 setCallPhase('speaking');
                 speakChinese(liveReply.cn, {
                   slow: true,
@@ -1267,8 +1417,9 @@ export const AITutorView: React.FC<Props> = ({
               <span>Tắt gọi</span>
             </button>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };

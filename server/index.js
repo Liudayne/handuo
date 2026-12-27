@@ -83,7 +83,7 @@ function recomputeStreaks() {
 }
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '8mb' }));
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -585,6 +585,176 @@ Chỉ trả về JSON hợp lệ:
   }
 
   return res.status(502).json({ error: `Lỗi kết nối AI: ${lastError}` });
+});
+
+// 3) NATIVE MULTIMODAL AUDIO ENDPOINT (iOS Safari + Android + Mac proof — hears real voice & tones!)
+app.post('/api/ai-voice', async (req, res) => {
+  const ip = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() || req.socket.remoteAddress || 'local';
+  if (!checkAiRateLimit(ip)) {
+    return res.status(429).json({ error: 'Bạn nói nhanh quá, đợi chút xíu nhé!' });
+  }
+
+  const {
+    audioBase64 = '',
+    audioMimeType = 'audio/mp4',
+    messages = [],
+    level = 1,
+    mode = 'call', // 'call' | 'chat' | 'mission'
+    scenario = 'Trò chuyện tự do',
+    missionGoal = '',
+    correctionMode = 'moderate',
+    memory = '',
+    userName = 'bạn',
+    userKey = ''
+  } = req.body || {};
+
+  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
+  if (!apiKey) {
+    return res.status(400).json({
+      code: 'NO_API_KEY',
+      error: 'Chưa cấu hình GEMINI_API_KEY trên Render (hoặc nhập key cá nhân).'
+    });
+  }
+
+  const cleanBase64 = String(audioBase64 || '').trim();
+  if (!cleanBase64 || cleanBase64.length < 100) {
+    return res.status(400).json({ error: 'Đoạn ghi âm quá ngắn hoặc không có tiếng, bạn thử nói lại gần micro nhé!' });
+  }
+
+  // Strip ;codecs=... so Gemini always receives a clean supported MIME type (audio/mp4, audio/webm, audio/ogg, audio/aac)
+  const rawMime = String(audioMimeType || 'audio/mp4').split(';')[0].trim().toLowerCase();
+  const cleanMime = /^audio\/(mp4|webm|ogg|aac|mpeg|mp3|wav|m4a|x-m4a|flac)$/.test(rawMime)
+    ? rawMime === 'audio/x-m4a'
+      ? 'audio/mp4'
+      : rawMime
+    : 'audio/mp4';
+
+  const correctionRule =
+    correctionMode === 'gentle'
+      ? 'Sửa lỗi phát âm/ngữ pháp thật nhẹ nhàng, ưu tiên khích lệ.'
+      : correctionMode === 'strict'
+      ? 'Nhận xét kỹ phát âm, thanh điệu và ngữ pháp tự nhiên như người bản xứ.'
+      : 'Nhận xét ngắn gọn nếu nói sai thanh điệu hoặc ngữ pháp; nếu nói tốt thì khen 1 câu ngắn.';
+
+  const systemInstruction =
+    mode === 'call'
+      ? `Bạn là Tiểu Mạn (小曼), gia sư tiếng Trung đang GỌI ĐIỆN THOẠI trực tiếp với ${userName} (người Việt, trình độ HSK ${level}, chủ đề: "${scenario}").
+- Phong cách sửa lỗi: ${correctionRule}
+- Ghi nhớ người học: ${memory || 'Chưa có'}.
+- Hãy NGHE KỸ file âm thanh người học vừa nói (họ có thể nói tiếng Trung, tiếng Việt, hoặc nói lẫn cả hai!).
+- Nếu đoạn âm thanh chỉ có tiếng ồn / im lặng không nghe rõ lời, đặt "heard": "" và trả lời thân thiện bằng tiếng Trung mời họ nói lại.
+- Trả lời CỰC NGẮN GỌN tự nhiên (1–2 câu tiếng Trung phù hợp HSK ${level}, kết thúc bằng câu hỏi ngắn để giữ nhịp nói chuyện).
+- TUYỆT ĐỐI KHÔNG ghi âm Hán-Việt!
+- Chỉ trả về JSON hợp lệ:
+{"heard":"Chép lại ngắn gọn điều người học vừa nói (tiếng Trung hoặc tiếng Việt)","cn":"Câu trả lời tiếng Trung ngắn gọn","pinyin":"Pinyin có dấu đầy đủ","vi":"Nghĩa tiếng Việt tự nhiên","correction":"Nhận xét ngắn về phát âm/thanh điệu/ngữ pháp bằng tiếng Việt, hoặc để trống nếu ổn"}`
+      : `Bạn là Tiểu Mạn (小曼), bạn đồng hành AI học tiếng Trung thân thiện của ${userName} (trình độ HSK ${level}).
+- Phong cách sửa lỗi: ${correctionRule}
+- Ghi nhớ người học: ${memory || 'Chưa có'}.
+- ${
+          mode === 'mission'
+            ? `ĐANG NHẬP VAI "${scenario}" — Nhiệm vụ hiện tại: "${missionGoal}". Nếu câu nói của người học hoàn thành đúng ý nhiệm vụ này, đặt "missionDone": true.`
+            : 'Chế độ trò chuyện & hỏi đáp tự do song ngữ Việt–Trung ngắn gọn (2–4 câu).'
+        }
+- Hãy NGHE KỸ file âm thanh người học vừa nói (có thể là tiếng Trung, tiếng Việt hoặc trộn cả hai).
+- Khi đưa từ/câu tiếng Trung trong "reply", luôn kèm Pinyin có dấu và nghĩa tiếng Việt. KHÔNG ghi Hán-Việt!
+- Chỉ trả về JSON hợp lệ:
+{"heard":"Chép lại điều người học vừa nói","reply":"Câu trả lời song ngữ Việt–Trung thân thiện, ngắn gọn (có thể in đậm câu tiếng Trung bằng **...**)","missionDone":false}`;
+
+  const recent = Array.isArray(messages) ? messages.slice(-8) : [];
+  const contents = recent.map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: String(m.text || '').slice(0, 400) }]
+  }));
+
+  contents.push({
+    role: 'user',
+    parts: [
+      {
+        inline_data: {
+          mime_type: cleanMime,
+          data: cleanBase64
+        }
+      },
+      {
+        text: 'Hãy nghe đoạn giọng nói này của mình và trả lời đúng định dạng JSON nhé.'
+      }
+    ]
+  });
+
+  let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+  if (cachedWorkingModel) {
+    models = [cachedWorkingModel, ...models.filter((m) => m !== cachedWorkingModel)];
+  }
+
+  const tryVoiceModel = async (model) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const payload = {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 420 })
+    };
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      return { ok: false, error: data?.error?.message || `Gemini HTTP ${r.status}` };
+    }
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const rawText = parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+    cachedWorkingModel = model;
+
+    if (mode === 'call') {
+      return {
+        ok: true,
+        model,
+        heard: String(parsed.heard || '').trim(),
+        reply: {
+          cn: String(parsed.cn || '没听清楚，你可以再说一遍吗？'),
+          pinyin: String(parsed.pinyin || 'Méi tīng qīngchu, nǐ kěyǐ zài shuō yíbiàn ma?'),
+          vi: String(parsed.vi || 'Mình chưa nghe rõ lắm, bạn nói lại một lần nữa nhé?'),
+          correction: String(parsed.correction || '')
+        }
+      };
+    }
+
+    return {
+      ok: true,
+      model,
+      heard: String(parsed.heard || '').trim(),
+      replyText: String(parsed.reply || '你好！Mình nghe rõ rồi nè!'),
+      missionDone: Boolean(parsed.missionDone)
+    };
+  };
+
+  let lastError = 'Không xử lý được giọng nói qua Gemini AI.';
+  for (const model of models) {
+    try {
+      const result = await tryVoiceModel(model);
+      if (result.ok) return res.json(result);
+      lastError = result.error;
+    } catch (err) {
+      lastError = err?.message || String(err);
+    }
+  }
+
+  const discovered = await discoverFlashModels(apiKey);
+  for (const candidate of discovered.slice(0, 2)) {
+    if (models.includes(candidate)) continue;
+    try {
+      const result = await tryVoiceModel(candidate);
+      if (result.ok) return res.json(result);
+      lastError = result.error;
+    } catch (err) {
+      lastError = err?.message || String(err);
+    }
+  }
+
+  return res.status(502).json({ error: `Lỗi AI nghe giọng nói: ${lastError}` });
 });
 
 // Serve built production frontend if dist exists

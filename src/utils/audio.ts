@@ -88,6 +88,23 @@ export function stopSpeaking() {
   }
 }
 
+/** Call synchronously inside a user tap handler to unlock iOS Safari speechSynthesis & AudioContext */
+export function primeSpeech() {
+  if (typeof window === 'undefined') return;
+  getCtx();
+  if ('speechSynthesis' in window) {
+    try {
+      pickChineseVoice();
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      u.rate = 2;
+      window.speechSynthesis.speak(u);
+    } catch {
+      // ignore
+    }
+  }
+}
+
 let audioCtx: AudioContext | null = null;
 
 function getCtx(): AudioContext | null {
