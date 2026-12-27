@@ -310,13 +310,290 @@ app.get('/api/squads/:code', (req, res) => {
   res.json({ ok: true, squad: serializeSquad(squad) });
 });
 
-// ================= AI CHINESE TUTOR (GEMINI FLASH LITE + HD NEURAL VOICE TTS) =================
+// ================= AI CHINESE TUTOR (GEMINI + GROQ + ELEVENLABS + OPENAI AUTO-FAILOVER) =================
 
 const aiRateWindow = new Map(); // ip -> { count, resetAt }
 let cachedWorkingModel = 'gemini-3.1-flash-lite';
 let cachedWorkingTtsModel = 'gemini-3.8-flash-lite-tts';
-const ttsCache = new Map(); // key -> { buf: Buffer, mime: string }
+let cachedWorkingGroqModel = 'qwen/qwen3.8-27b';
+const ttsCache = new Map(); // key -> { buf: Buffer, mime: string, model: string, provider: string }
 const MAX_TTS_CACHE = 160;
+
+function getGeminiKeys(userKey = '') {
+  const raw = [
+    process.env.GEMINI_API_KEY || '',
+    process.env.GEMINI_API_KEY_BACKUP || '',
+    process.env.GEMINI_API_KEYS || '',
+    userKey || ''
+  ].join(',');
+  const seen = new Set();
+  const keys = [];
+  for (const part of raw.split(/[\s,;]+/)) {
+    const k = part.trim();
+    if (k && !seen.has(k)) {
+      seen.add(k);
+      keys.push(k);
+    }
+  }
+  return keys;
+}
+
+function getGroqKey() {
+  return (process.env.GROQ_API_KEY || '').trim();
+}
+
+function getElevenLabsKey() {
+  return (process.env.ELEVENLABS_API_KEY || '').trim();
+}
+
+function getOpenAIKey() {
+  return (process.env.OPENAI_API_KEY || '').trim();
+}
+
+function stripThinkingTags(text) {
+  return String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+}
+
+function extractJsonObject(rawText) {
+  const cleaned = stripThinkingTags(rawText)
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('AI không trả về JSON hợp lệ');
+  }
+}
+
+function getGroqCandidateModels() {
+  const base = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
+  return cachedWorkingGroqModel
+    ? [cachedWorkingGroqModel, ...base.filter((m) => m !== cachedWorkingGroqModel)]
+    : base;
+}
+
+async function discoverGroqChatModels(groqKey) {
+  try {
+    const r = await fetchWithTimeout(
+      'https://api.groq.com/openai/v1/models',
+      { headers: { Authorization: `Bearer ${groqKey}` } },
+      4500
+    );
+    const data = await r.json();
+    return (data?.data || [])
+      .map((m) => String(m.id || ''))
+      .filter((id) => id && !/whisper|tts|guard|safeguard|embed|vision/i.test(id))
+      .sort((a, b) => Number(/qwen/i.test(b)) - Number(/qwen/i.test(a)));
+  } catch {
+    return [];
+  }
+}
+
+async function callOpenAICompatJson({ baseUrl, apiKey, models, systemInstruction, messages, timeoutMs = 12000 }) {
+  const openAiMsgs = [
+    { role: 'system', content: systemInstruction },
+    ...messages.map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: String(m.text || '').slice(0, 600)
+    }))
+  ];
+  let lastErr = 'Không gọi được AI dự phòng';
+
+  for (const model of models) {
+    try {
+      const body = {
+        model,
+        messages: openAiMsgs,
+        temperature: 0.65,
+        max_tokens: 900,
+        response_format: { type: 'json_object' }
+      };
+      const r = await fetchWithTimeout(
+        `${baseUrl}/chat/completions`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`
+          },
+          body: JSON.stringify(body)
+        },
+        timeoutMs
+      );
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        lastErr = data?.error?.message || `HTTP ${r.status}`;
+        continue;
+      }
+      const content = data?.choices?.[0]?.message?.content || '';
+      const parsed = extractJsonObject(content);
+      return { ok: true, model, parsed };
+    } catch (err) {
+      lastErr = err?.message || String(err);
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
+async function openOpenAICompatStream({ baseUrl, apiKey, models, systemInstruction, messages, timeoutMs = 10000 }) {
+  const openAiMsgs = [
+    { role: 'system', content: systemInstruction },
+    ...messages.map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: String(m.text || '').slice(0, 600)
+    }))
+  ];
+  let lastErr = 'Không kết nối được AI dự phòng';
+
+  for (const model of models) {
+    try {
+      const r = await fetchWithTimeout(
+        `${baseUrl}/chat/completions`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model,
+            messages: openAiMsgs,
+            temperature: 0.7,
+            max_tokens: 1000,
+            stream: true
+          })
+        },
+        timeoutMs
+      );
+      if (!r.ok) {
+        const errBody = await r.text().catch(() => '');
+        lastErr = `HTTP ${r.status}`;
+        try {
+          lastErr = JSON.parse(errBody)?.error?.message || lastErr;
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      return { ok: true, model, response: r };
+    } catch (err) {
+      lastErr = err?.message || String(err);
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
+async function transcribeAudioWithWhisper({ baseUrl, apiKey, model, audioBase64, mimeType, timeoutMs = 10000 }) {
+  const buf = Buffer.from(audioBase64, 'base64');
+  const ext = /wav/i.test(mimeType) ? 'wav' : /webm/i.test(mimeType) ? 'webm' : /ogg/i.test(mimeType) ? 'ogg' : 'm4a';
+  const form = new FormData();
+  form.append('file', new Blob([buf], { type: mimeType }), `voice.${ext}`);
+  form.append('model', model);
+  form.append('prompt', 'Tiếng Việt và tiếng Trung phổ thông (你好, 谢谢, 奶茶, HSK).');
+
+  const r = await fetchWithTimeout(
+    `${baseUrl}/audio/transcriptions`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form
+    },
+    timeoutMs
+  );
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    return { ok: false, error: data?.error?.message || `Whisper HTTP ${r.status}` };
+  }
+  return { ok: true, text: String(data?.text || '').trim() };
+}
+
+async function synthesizeElevenLabsTTS(cleanText, elevenKey, timeoutMs = 10000) {
+  const voiceIds = [
+    process.env.ELEVENLABS_VOICE_ID?.trim(),
+    'EXAVITQu4vr4xnSDxMaL', // Sarah (premade female, warm & clear VI/ZH)
+    '21m00Tcm4TlvDq8ikWAM' // Rachel (premade female fallback)
+  ].filter(Boolean);
+
+  let lastErr = 'ElevenLabs TTS lỗi';
+  for (const voiceId of voiceIds) {
+    try {
+      const r = await fetchWithTimeout(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+        {
+          method: 'POST',
+          headers: {
+            'xi-api-key': elevenKey,
+            'Content-Type': 'application/json',
+            Accept: 'audio/mpeg'
+          },
+          body: JSON.stringify({
+            text: cleanText,
+            model_id: 'eleven_flash_v2_5',
+            voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+          })
+        },
+        timeoutMs
+      );
+      if (r.status === 429) {
+        return { ok: false, status: 429, error: 'ElevenLabs tạm hết lượt miễn phí' };
+      }
+      if (!r.ok) {
+        lastErr = `ElevenLabs HTTP ${r.status}`;
+        if (r.status === 404 || r.status === 400) continue;
+        break;
+      }
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 200) continue;
+      return { ok: true, buf, mime: 'audio/mpeg', model: 'eleven_flash_v2_5', provider: 'elevenlabs' };
+    } catch (err) {
+      lastErr = err?.message || 'Timeout ElevenLabs';
+      break;
+    }
+  }
+  return { ok: false, status: 502, error: lastErr };
+}
+
+async function synthesizeOpenAITTS(cleanText, openaiKey, timeoutMs = 10000) {
+  try {
+    const r = await fetchWithTimeout(
+      'https://api.openai.com/v1/audio/speech',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openaiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: 'tts-1',
+          voice: 'nova',
+          input: cleanText,
+          response_format: 'mp3'
+        })
+      },
+      timeoutMs
+    );
+    if (r.status === 429) {
+      return { ok: false, status: 429, error: 'OpenAI TTS tạm hết lượt' };
+    }
+    if (!r.ok) {
+      return { ok: false, status: r.status, error: `OpenAI TTS HTTP ${r.status}` };
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 200) {
+      return { ok: false, status: 502, error: 'OpenAI TTS trả về file rỗng' };
+    }
+    return { ok: true, buf, mime: 'audio/mpeg', model: 'tts-1', provider: 'openai' };
+  } catch (err) {
+    return { ok: false, status: 502, error: err?.message || 'Timeout OpenAI TTS' };
+  }
+}
 
 function checkAiRateLimit(ip) {
   const now = Date.now();
@@ -475,7 +752,7 @@ async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs 
       }
 
       cachedWorkingTtsModel = model;
-      const entry = { buf: outBuf, mime: outMime, model };
+      const entry = { buf: outBuf, mime: outMime, model, provider: 'gemini' };
       if (ttsCache.size >= MAX_TTS_CACHE) {
         const firstKey = ttsCache.keys().next().value;
         if (firstKey) ttsCache.delete(firstKey);
@@ -491,18 +768,89 @@ async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs 
   return { ok: false, status: 502, error: lastErr };
 }
 
+/** Multi-provider HD TTS failover: Gemini Keys Pool -> ElevenLabs Flash v2.5 (Free 10k/mo) -> OpenAI TTS */
+async function synthesizeBestTTS(text, { userKey = '', voiceName = 'Aoede', timeoutMs = 12000 } = {}) {
+  const cleanText = String(text || '').trim().slice(0, 320);
+  if (!cleanText) return { ok: false, status: 400, error: 'Thiếu văn bản cần đọc' };
+
+  const voice = /^(Aoede|Kore|Zephyr|Leda|Puck|Charon)$/i.test(voiceName) ? voiceName : 'Aoede';
+  const cacheKey = `${voice}::${cleanText}`;
+  if (ttsCache.has(cacheKey)) {
+    return { ok: true, ...ttsCache.get(cacheKey), cached: true };
+  }
+
+  let lastResult = { ok: false, status: 502, error: 'Chưa có key TTS nào được cấu hình' };
+
+  // 1. Try all configured Google Gemini keys (rotates automatically on 429!)
+  const geminiKeys = getGeminiKeys(userKey);
+  for (const gKey of geminiKeys) {
+    const res = await synthesizeGeminiTTS(cleanText, gKey, voice, timeoutMs);
+    if (res.ok) return res;
+    lastResult = res;
+  }
+
+  // 2. Automatic Backup #1: ElevenLabs Flash v2.5 (FREE 10,000 chars/month, native VI + ZH!)
+  const elevenKey = getElevenLabsKey();
+  if (elevenKey) {
+    const elRes = await synthesizeElevenLabsTTS(cleanText, elevenKey, 10000);
+    if (elRes.ok) {
+      if (ttsCache.size >= MAX_TTS_CACHE) {
+        const firstKey = ttsCache.keys().next().value;
+        if (firstKey) ttsCache.delete(firstKey);
+      }
+      ttsCache.set(cacheKey, elRes);
+      return elRes;
+    }
+    lastResult = elRes;
+  }
+
+  // 3. Automatic Backup #2: OpenAI TTS (nova)
+  const openaiKey = getOpenAIKey();
+  if (openaiKey) {
+    const oaRes = await synthesizeOpenAITTS(cleanText, openaiKey, 10000);
+    if (oaRes.ok) {
+      if (ttsCache.size >= MAX_TTS_CACHE) {
+        const firstKey = ttsCache.keys().next().value;
+        if (firstKey) ttsCache.delete(firstKey);
+      }
+      ttsCache.set(cacheKey, oaRes);
+      return oaRes;
+    }
+    lastResult = oaRes;
+  }
+
+  return lastResult;
+}
+
 app.get('/api/ai-status', (req, res) => {
+  const geminiKeys = getGeminiKeys();
+  const groq = Boolean(getGroqKey());
+  const elevenlabs = Boolean(getElevenLabsKey());
+  const openai = Boolean(getOpenAIKey());
   res.json({
-    configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
+    configured: geminiKeys.length > 0 || groq || openai,
     model: cachedWorkingModel,
-    ttsModel: cachedWorkingTtsModel
+    ttsModel: cachedWorkingTtsModel,
+    providers: {
+      geminiKeys: geminiKeys.length,
+      groq,
+      elevenlabs,
+      openai
+    }
   });
 });
 
 // Safe non-secret diagnostic endpoint to measure live Gemini latency & errors on Render
 app.get('/api/ai-diag', async (req, res) => {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return res.json({ configured: false });
+  const geminiKeys = getGeminiKeys();
+  const apiKey = geminiKeys[0] || '';
+  const providers = {
+    geminiKeys: geminiKeys.length,
+    groq: Boolean(getGroqKey()),
+    elevenlabs: Boolean(getElevenLabsKey()),
+    openai: Boolean(getOpenAIKey())
+  };
+  if (!apiKey) return res.json({ configured: providers.groq || providers.openai, providers });
 
   const probe = async (label, fn) => {
     const t0 = Date.now();
@@ -572,26 +920,27 @@ app.get('/api/ai-diag', async (req, res) => {
     })
   ]);
 
-  res.json({ configured: true, results });
+  res.json({ configured: true, providers, results });
 });
 
-// HD HUMAN NEURAL MULTILINGUAL VOICE TTS ENDPOINT (Google Gemini Aoede / Kore / Zephyr — speaks both VI & ZH!)
+// HD HUMAN NEURAL MULTILINGUAL VOICE TTS ENDPOINT (Gemini Aoede -> ElevenLabs Flash v2.5 -> OpenAI Nova)
 app.post('/api/tts', async (req, res) => {
   const { text = '', voice = 'Aoede', userKey = '' } = req.body || {};
-  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
-  if (!apiKey) return res.status(400).json({ error: 'Chưa cấu hình GEMINI_API_KEY' });
+  const hasAny = getGeminiKeys(userKey).length > 0 || Boolean(getElevenLabsKey()) || Boolean(getOpenAIKey());
+  if (!hasAny) return res.status(400).json({ error: 'Chưa cấu hình GEMINI_API_KEY / ELEVENLABS_API_KEY' });
   const cleanText = String(text || '').trim().slice(0, 320);
   if (!cleanText) return res.status(400).json({ error: 'Thiếu văn bản cần đọc' });
 
-  const result = await synthesizeGeminiTTS(cleanText, apiKey, voice, 12500);
+  const result = await synthesizeBestTTS(cleanText, { userKey, voiceName: voice, timeoutMs: 12500 });
   if (!result?.ok) {
     const status = result?.status || 502;
     return res.status(status).json({
-      error: result?.error || 'Không tạo được giọng Gemini TTS',
+      error: result?.error || 'Không tạo được giọng AI HD',
       rateLimited: status === 429
     });
   }
   res.setHeader('Content-Type', result.mime);
+  res.setHeader('X-TTS-Provider', result.provider || 'gemini');
   res.setHeader('X-TTS-Model', result.model || 'gemini-tts');
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.send(result.buf);
@@ -616,11 +965,13 @@ app.post('/api/ai-chat/stream', async (req, res) => {
     userKey = ''
   } = req.body || {};
 
-  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
-  if (!apiKey) {
+  const geminiKeys = getGeminiKeys(userKey);
+  const groqKey = getGroqKey();
+  const openaiKey = getOpenAIKey();
+  if (geminiKeys.length === 0 && !groqKey && !openaiKey) {
     return res.status(400).json({
       code: 'NO_API_KEY',
-      error: 'Chưa cấu hình GEMINI_API_KEY trên Render (hoặc nhập key cá nhân).'
+      error: 'Chưa cấu hình GEMINI_API_KEY hoặc GROQ_API_KEY trên Render (hoặc nhập key cá nhân).'
     });
   }
 
@@ -661,10 +1012,12 @@ app.post('/api/ai-chat/stream', async (req, res) => {
   const candidateModels = getFastCandidateModels();
 
   let upstreamRes = null;
-  let lastErr = 'Không kết nối được Gemini AI.';
+  let streamType = 'gemini'; // 'gemini' | 'openai-compat'
+  let usedModel = cachedWorkingModel;
+  let lastErr = 'Không kết nối được AI.';
 
-  const openStream = async (model) => {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+  const openGeminiStream = async (model, gKey) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(gKey)}`;
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
@@ -688,33 +1041,92 @@ app.post('/api/ai-chat/stream', async (req, res) => {
         } catch {
           // ignore
         }
-        return { ok: false, error: msg };
+        return { ok: false, status: r.status, error: msg };
       }
       cachedWorkingModel = model;
       return { ok: true, response: r };
     } catch (err) {
-      return { ok: false, error: err?.message || 'Timeout kết nối Gemini' };
+      return { ok: false, status: 502, error: err?.message || 'Timeout kết nối Gemini' };
     }
   };
 
-  for (const model of candidateModels) {
-    const attempt = await openStream(model);
-    if (attempt.ok) {
-      upstreamRes = attempt.response;
-      break;
-    }
-    lastErr = attempt.error;
-  }
-
-  if (!upstreamRes) {
-    const discovered = await discoverFlashModels(apiKey);
-    for (const model of discovered.slice(0, 2)) {
-      if (candidateModels.includes(model)) continue;
-      const attempt = await openStream(model);
+  // 1. Primary: Google Gemini (auto-rotates across multiple Gemini keys if 429!)
+  outerGeminiStream: for (const gKey of geminiKeys) {
+    for (const model of candidateModels) {
+      const attempt = await openGeminiStream(model, gKey);
       if (attempt.ok) {
         upstreamRes = attempt.response;
+        streamType = 'gemini';
+        usedModel = model;
+        break outerGeminiStream;
+      }
+      lastErr = attempt.error;
+      if (attempt.status === 429) break; // Rotate immediately to next key / backup provider
+    }
+  }
+
+  if (!upstreamRes && geminiKeys.length > 0 && !/429|quota|rate/i.test(lastErr)) {
+    const discovered = await discoverFlashModels(geminiKeys[0]);
+    for (const model of discovered.slice(0, 2)) {
+      if (candidateModels.includes(model)) continue;
+      const attempt = await openGeminiStream(model, geminiKeys[0]);
+      if (attempt.ok) {
+        upstreamRes = attempt.response;
+        streamType = 'gemini';
+        usedModel = model;
         break;
       }
+      lastErr = attempt.error;
+    }
+  }
+
+  // 2. Automatic Backup #1: Groq (FREE tier — Qwen 3.8 / GPT-OSS!)
+  if (!upstreamRes && groqKey) {
+    const groqModels = getGroqCandidateModels();
+    let attempt = await openOpenAICompatStream({
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: groqKey,
+      models: groqModels,
+      systemInstruction,
+      messages: recent.length ? recent : [{ role: 'user', text: 'Chào Tiểu Mạn!' }]
+    });
+    if (!attempt.ok) {
+      const discoveredGroq = await discoverGroqChatModels(groqKey);
+      const fresh = discoveredGroq.filter((m) => !groqModels.includes(m)).slice(0, 2);
+      if (fresh.length) {
+        attempt = await openOpenAICompatStream({
+          baseUrl: 'https://api.groq.com/openai/v1',
+          apiKey: groqKey,
+          models: fresh,
+          systemInstruction,
+          messages: recent.length ? recent : [{ role: 'user', text: 'Chào Tiểu Mạn!' }]
+        });
+      }
+    }
+    if (attempt.ok) {
+      cachedWorkingGroqModel = attempt.model;
+      upstreamRes = attempt.response;
+      streamType = 'openai-compat';
+      usedModel = `groq:${attempt.model}`;
+    } else {
+      lastErr = attempt.error;
+    }
+  }
+
+  // 3. Automatic Backup #2: OpenAI (gpt-4o-mini)
+  if (!upstreamRes && openaiKey) {
+    const attempt = await openOpenAICompatStream({
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: openaiKey,
+      models: ['gpt-4o-mini'],
+      systemInstruction,
+      messages: recent.length ? recent : [{ role: 'user', text: 'Chào Tiểu Mạn!' }]
+    });
+    if (attempt.ok) {
+      upstreamRes = attempt.response;
+      streamType = 'openai-compat';
+      usedModel = `openai:${attempt.model}`;
+    } else {
       lastErr = attempt.error;
     }
   }
@@ -723,7 +1135,7 @@ app.post('/api/ai-chat/stream', async (req, res) => {
     return res.status(502).json({ error: `Lỗi kết nối AI: ${lastErr}` });
   }
 
-  // Pipe Gemini SSE deltas cleanly to browser as ultra-low-latency SSE!
+  // Pipe SSE deltas cleanly to browser as ultra-low-latency SSE!
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -733,6 +1145,7 @@ app.post('/api/ai-chat/stream', async (req, res) => {
   const reader = upstreamRes.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let insideThink = false;
 
   try {
     while (true) {
@@ -749,10 +1162,31 @@ app.post('/api/ai-chat/stream', async (req, res) => {
         if (!jsonPart || jsonPart === '[DONE]') continue;
         try {
           const parsed = JSON.parse(jsonPart);
-          const parts = parsed?.candidates?.[0]?.content?.parts || [];
-          for (const p of parts) {
-            if (p.text && !p.thought) {
-              res.write(`data: ${JSON.stringify({ delta: p.text })}\n\n`);
+          if (streamType === 'gemini') {
+            const parts = parsed?.candidates?.[0]?.content?.parts || [];
+            for (const p of parts) {
+              if (p.text && !p.thought) {
+                res.write(`data: ${JSON.stringify({ delta: p.text })}\n\n`);
+              }
+            }
+          } else {
+            let delta = parsed?.choices?.[0]?.delta?.content || '';
+            if (!delta) continue;
+            // Strip <think>...</think> reasoning tags cleanly if a Qwen model emits them
+            if (delta.includes('<think>')) {
+              insideThink = true;
+              delta = delta.split('<think>')[0];
+            }
+            if (insideThink) {
+              if (delta.includes('</think>')) {
+                insideThink = false;
+                delta = delta.split('</think>').slice(1).join('');
+              } else {
+                continue;
+              }
+            }
+            if (delta) {
+              res.write(`data: ${JSON.stringify({ delta })}\n\n`);
             }
           }
         } catch {
@@ -760,7 +1194,7 @@ app.post('/api/ai-chat/stream', async (req, res) => {
         }
       }
     }
-    res.write(`data: ${JSON.stringify({ done: true, model: cachedWorkingModel })}\n\n`);
+    res.write(`data: ${JSON.stringify({ done: true, model: usedModel })}\n\n`);
     res.end();
   } catch (err) {
     res.write(`data: ${JSON.stringify({ error: err?.message || 'Stream interrupted' })}\n\n`);
@@ -783,11 +1217,13 @@ app.post('/api/ai-chat', async (req, res) => {
     memory = '',
     userKey = ''
   } = req.body || {};
-  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
-  if (!apiKey) {
+  const geminiKeys = getGeminiKeys(userKey);
+  const groqKey = getGroqKey();
+  const openaiKey = getOpenAIKey();
+  if (geminiKeys.length === 0 && !groqKey && !openaiKey) {
     return res.status(400).json({
       code: 'NO_API_KEY',
-      error: 'Chưa cấu hình GEMINI_API_KEY trên Render (hoặc nhập key cá nhân).'
+      error: 'Chưa cấu hình GEMINI_API_KEY hoặc GROQ_API_KEY trên Render (hoặc nhập key cá nhân).'
     });
   }
 
@@ -808,8 +1244,8 @@ Chỉ trả về JSON hợp lệ:
 
   const models = getFastCandidateModels();
 
-  const tryCallModel = async (model) => {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const tryCallModel = async (model, gKey) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gKey)}`;
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
@@ -826,12 +1262,11 @@ Chỉ trả về JSON hợp lệ:
     );
     const data = await r.json();
     if (!r.ok) {
-      return { ok: false, error: data?.error?.message || `Gemini HTTP ${r.status}` };
+      return { ok: false, status: r.status, error: data?.error?.message || `Gemini HTTP ${r.status}` };
     }
     const parts = data?.candidates?.[0]?.content?.parts || [];
     const rawText = parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
-    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-    const parsed = JSON.parse(cleaned);
+    const parsed = extractJsonObject(rawText);
     cachedWorkingModel = model;
     return {
       ok: true,
@@ -846,27 +1281,69 @@ Chỉ trả về JSON hợp lệ:
     };
   };
 
-  let lastError = 'Không gọi được Gemini AI.';
-  for (const model of models) {
-    try {
-      const result = await tryCallModel(model);
-      if (result.ok) return res.json(result);
-      lastError = result.error;
-    } catch (err) {
-      lastError = err?.message || String(err);
+  let lastError = 'Không gọi được AI.';
+  for (const gKey of geminiKeys) {
+    for (const model of models) {
+      try {
+        const result = await tryCallModel(model, gKey);
+        if (result.ok) return res.json(result);
+        lastError = result.error;
+        if (result.status === 429) break;
+      } catch (err) {
+        lastError = err?.message || String(err);
+      }
     }
   }
 
-  const discovered = await discoverFlashModels(apiKey);
-  for (const candidate of discovered.slice(0, 2)) {
-    if (models.includes(candidate)) continue;
-    try {
-      const result = await tryCallModel(candidate);
-      if (result.ok) return res.json(result);
-      lastError = result.error;
-    } catch (err) {
-      lastError = err?.message || String(err);
+  if (groqKey) {
+    const gRes = await callOpenAICompatJson({
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: groqKey,
+      models: getGroqCandidateModels(),
+      systemInstruction,
+      messages: recent.length ? recent : [{ role: 'user', text: `Chào mở đầu ngắn gọn cho chủ đề "${scenario}" ở HSK ${level}.` }]
+    });
+    if (gRes.ok) {
+      cachedWorkingGroqModel = gRes.model;
+      const p = gRes.parsed;
+      return res.json({
+        ok: true,
+        model: `groq:${gRes.model}`,
+        reply: {
+          cn: String(p.cn || '你好！我们聊天吧！'),
+          pinyin: String(p.pinyin || 'Nǐ hǎo! Wǒmen liáotiān ba!'),
+          vi: String(p.vi || 'Xin chào! Mình nói chuyện nhé!'),
+          correction: String(p.correction || ''),
+          suggestions: Array.isArray(p.suggestions) ? p.suggestions.slice(0, 2) : []
+        }
+      });
     }
+    lastError = gRes.error;
+  }
+
+  if (openaiKey) {
+    const oRes = await callOpenAICompatJson({
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: openaiKey,
+      models: ['gpt-4o-mini'],
+      systemInstruction,
+      messages: recent.length ? recent : [{ role: 'user', text: `Chào mở đầu ngắn gọn cho chủ đề "${scenario}" ở HSK ${level}.` }]
+    });
+    if (oRes.ok) {
+      const p = oRes.parsed;
+      return res.json({
+        ok: true,
+        model: `openai:${oRes.model}`,
+        reply: {
+          cn: String(p.cn || '你好！我们聊天吧！'),
+          pinyin: String(p.pinyin || 'Nǐ hǎo! Wǒmen liáotiān ba!'),
+          vi: String(p.vi || 'Xin chào! Mình nói chuyện nhé!'),
+          correction: String(p.correction || ''),
+          suggestions: Array.isArray(p.suggestions) ? p.suggestions.slice(0, 2) : []
+        }
+      });
+    }
+    lastError = oRes.error;
   }
 
   return res.status(502).json({ error: `Lỗi kết nối AI: ${lastError}` });
@@ -893,11 +1370,13 @@ app.post('/api/ai-voice', async (req, res) => {
     userKey = ''
   } = req.body || {};
 
-  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
-  if (!apiKey) {
+  const geminiKeys = getGeminiKeys(userKey);
+  const groqKey = getGroqKey();
+  const openaiKey = getOpenAIKey();
+  if (geminiKeys.length === 0 && !groqKey && !openaiKey) {
     return res.status(400).json({
       code: 'NO_API_KEY',
-      error: 'Chưa cấu hình GEMINI_API_KEY trên Render (hoặc nhập key cá nhân).'
+      error: 'Chưa cấu hình GEMINI_API_KEY hoặc GROQ_API_KEY trên Render (hoặc nhập key cá nhân).'
     });
   }
 
@@ -972,8 +1451,39 @@ app.post('/api/ai-voice', async (req, res) => {
 
   const models = getFastCandidateModels();
 
-  const tryVoiceModel = async (model) => {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const formatVoiceResponse = (parsed, modelLabel, heardOverride) => {
+    const finalHeard = String(heardOverride ?? parsed.heard ?? '').trim();
+    if (mode === 'call') {
+      const replyCn = String(parsed.cn || '你好，请再说一遍吧！');
+      const spokenReply = String(
+        parsed.spokenReply || `Mình nghe rồi nha! Câu tiếng Trung là ${replyCn}。Bạn đọc thử theo mình nhé!`
+      ).trim();
+      return {
+        ok: true,
+        model: modelLabel,
+        heard: finalHeard,
+        reply: {
+          spokenReply,
+          cn: replyCn,
+          pinyin: String(parsed.pinyin || 'Nǐ hǎo, qǐng zài shuō yíbiàn ba!'),
+          vi: String(parsed.vi || 'Xin chào, bạn nói lại lần nữa nhé!'),
+          nextStep: String(parsed.nextStep || ''),
+          correction: String(parsed.correction || '')
+        }
+      };
+    }
+
+    return {
+      ok: true,
+      model: modelLabel,
+      heard: finalHeard,
+      replyText: String(parsed.reply || '你好！Mình nghe rõ rồi nè!'),
+      missionDone: Boolean(parsed.missionDone)
+    };
+  };
+
+  const tryVoiceModel = async (model, gKey) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gKey)}`;
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
@@ -990,62 +1500,111 @@ app.post('/api/ai-voice', async (req, res) => {
     );
     const data = await r.json();
     if (!r.ok) {
-      return { ok: false, error: data?.error?.message || `Gemini HTTP ${r.status}` };
+      return { ok: false, status: r.status, error: data?.error?.message || `Gemini HTTP ${r.status}` };
     }
     const parts = data?.candidates?.[0]?.content?.parts || [];
     const rawText = parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
-    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-    const parsed = JSON.parse(cleaned);
+    const parsed = extractJsonObject(rawText);
     cachedWorkingModel = model;
-
-    if (mode === 'call') {
-      const replyCn = String(parsed.cn || '你好，请再说一遍吧！');
-      const spokenReply = String(
-        parsed.spokenReply || `Mình nghe rồi nha! Câu tiếng Trung là ${replyCn}。Bạn đọc thử theo mình nhé!`
-      ).trim();
-      // Return JSON IMMEDIATELY (~1.5s!) so screen updates instantly; client plays HD /api/tts next without blocking!
-      return {
-        ok: true,
-        model,
-        heard: String(parsed.heard || '').trim(),
-        reply: {
-          spokenReply,
-          cn: replyCn,
-          pinyin: String(parsed.pinyin || 'Nǐ hǎo, qǐng zài shuō yíbiàn ba!'),
-          vi: String(parsed.vi || 'Xin chào, bạn nói lại lần nữa nhé!'),
-          nextStep: String(parsed.nextStep || ''),
-          correction: String(parsed.correction || '')
-        }
-      };
-    }
-
-    return {
-      ok: true,
-      model,
-      heard: String(parsed.heard || '').trim(),
-      replyText: String(parsed.reply || '你好！Mình nghe rõ rồi nè!'),
-      missionDone: Boolean(parsed.missionDone)
-    };
+    return formatVoiceResponse(parsed, model);
   };
 
-  let lastError = 'Không xử lý được giọng nói qua Gemini AI.';
-  for (const model of models) {
+  let lastError = 'Không xử lý được giọng nói qua AI.';
+
+  // 1. Primary: Google Gemini Native Audio (rotates across all Gemini keys automatically on 429!)
+  for (const gKey of geminiKeys) {
+    for (const model of models) {
+      try {
+        const result = await tryVoiceModel(model, gKey);
+        if (result.ok) return res.json(result);
+        lastError = result.error;
+        if (result.status === 429) break;
+      } catch (err) {
+        lastError = err?.message || String(err);
+      }
+    }
+  }
+
+  // 2. Automatic Backup #1: Groq Whisper-large-v3-turbo (STT) + Qwen / GPT-OSS (LLM) — 100% FREE!
+  if (groqKey) {
     try {
-      const result = await tryVoiceModel(model);
-      if (result.ok) return res.json(result);
-      lastError = result.error;
+      const stt = await transcribeAudioWithWhisper({
+        baseUrl: 'https://api.groq.com/openai/v1',
+        apiKey: groqKey,
+        model: 'whisper-large-v3-turbo',
+        audioBase64: cleanBase64,
+        mimeType: cleanMime
+      });
+      if (stt.ok) {
+        const spokenInput = stt.text || '(Không nghe rõ tiếng nói)';
+        const chatMsgs = [
+          ...recent,
+          { role: 'user', text: `Người học vừa nói qua micro: "${spokenInput}". Hãy trả lời đúng định dạng JSON.` }
+        ];
+        const groqModels = getGroqCandidateModels();
+        let llm = await callOpenAICompatJson({
+          baseUrl: 'https://api.groq.com/openai/v1',
+          apiKey: groqKey,
+          models: groqModels,
+          systemInstruction,
+          messages: chatMsgs
+        });
+        if (!llm.ok) {
+          const discoveredGroq = await discoverGroqChatModels(groqKey);
+          const fresh = discoveredGroq.filter((m) => !groqModels.includes(m)).slice(0, 2);
+          if (fresh.length) {
+            llm = await callOpenAICompatJson({
+              baseUrl: 'https://api.groq.com/openai/v1',
+              apiKey: groqKey,
+              models: fresh,
+              systemInstruction,
+              messages: chatMsgs
+            });
+          }
+        }
+        if (llm.ok) {
+          cachedWorkingGroqModel = llm.model;
+          return res.json(formatVoiceResponse(llm.parsed, `groq:${llm.model}`, stt.text));
+        }
+        lastError = llm.error;
+      } else {
+        lastError = stt.error;
+      }
     } catch (err) {
       lastError = err?.message || String(err);
     }
   }
 
-  const discovered = await discoverFlashModels(apiKey);
-  for (const candidate of discovered.slice(0, 2)) {
-    if (models.includes(candidate)) continue;
+  // 3. Automatic Backup #2: OpenAI Whisper-1 + gpt-4o-mini
+  if (openaiKey) {
     try {
-      const result = await tryVoiceModel(candidate);
-      if (result.ok) return res.json(result);
-      lastError = result.error;
+      const stt = await transcribeAudioWithWhisper({
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: openaiKey,
+        model: 'whisper-1',
+        audioBase64: cleanBase64,
+        mimeType: cleanMime
+      });
+      if (stt.ok) {
+        const spokenInput = stt.text || '(Không nghe rõ tiếng nói)';
+        const chatMsgs = [
+          ...recent,
+          { role: 'user', text: `Người học vừa nói qua micro: "${spokenInput}". Hãy trả lời đúng định dạng JSON.` }
+        ];
+        const llm = await callOpenAICompatJson({
+          baseUrl: 'https://api.openai.com/v1',
+          apiKey: openaiKey,
+          models: ['gpt-4o-mini'],
+          systemInstruction,
+          messages: chatMsgs
+        });
+        if (llm.ok) {
+          return res.json(formatVoiceResponse(llm.parsed, `openai:${llm.model}`, stt.text));
+        }
+        lastError = llm.error;
+      } else {
+        lastError = stt.error;
+      }
     } catch (err) {
       lastError = err?.message || String(err);
     }

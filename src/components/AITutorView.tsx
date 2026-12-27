@@ -1387,13 +1387,17 @@ export const AITutorView: React.FC<Props> = ({
                 <div className="text-lg font-extrabold mt-0.5">Tiểu Mạn AI · {activeScenario.title}</div>
                 <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15">
                   {ttsLoading ? (
-                    <span className="text-amber-300">⏳ Đang tải giọng Google HD (Aoede)…</span>
+                    <span className="text-amber-300">⏳ Đang tải giọng AI HD…</span>
                   ) : voiceSource === 'fallback' ? (
                     <span className="text-amber-300">
                       {voiceFallbackReason === 'rate_limit'
-                        ? '⚠️ Google TTS tạm hết lượt/phút (đang dùng giọng máy dự phòng)'
+                        ? '⚠️ AI TTS tạm hết lượt/phút (đang dùng giọng máy dự phòng)'
                         : '⚠️ Tạm dùng giọng máy dự phòng (mạng phản hồi chậm)'}
                     </span>
+                  ) : voiceFallbackReason === 'elevenlabs' ? (
+                    <span className="text-emerald-300">✨ Giọng ElevenLabs HD (Dự phòng)</span>
+                  ) : voiceFallbackReason === 'openai' ? (
+                    <span className="text-emerald-300">✨ Giọng OpenAI HD (Dự phòng)</span>
                   ) : (
                     <span className="text-emerald-300">✨ Giọng Google HD (Aoede)</span>
                   )}
