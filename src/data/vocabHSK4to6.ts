@@ -89,7 +89,7 @@ export const VOCAB_HSK_4_TO_6: VocabWord[] = [
   },
   {
     id: 'h4-18', hanzi: '仔细', pinyin: 'zǐ xì', tones: [3, 4],
-    meaning: 'Tỉ mỉ, cẩn thận', hanViet: 'Tử tế', level: 4, topic: 'Tính cách',
+    meaning: 'Tỉ mỉ, cẩn thận', hanViet: 'Tử tế (nghĩa gốc: kỹ lưỡng)', level: 4, topic: 'Tính cách',
     example: { cn: '提交前请仔细检查一遍。', pinyin: 'Tíjiāo qián qǐng zǐxì jiǎnchá yíbiàn.', vi: 'Trước khi nộp hãy kiểm tra kỹ một lượt.' }
   },
   {
@@ -176,7 +176,7 @@ export const VOCAB_HSK_4_TO_6: VocabWord[] = [
   },
   {
     id: 'h5-15', hanzi: '逻辑', pinyin: 'luó ji', tones: [2, 5],
-    meaning: 'Logic, lập luận', hanViet: 'La tập', level: 5, topic: 'Học tập',
+    meaning: 'Logic, lập luận', hanViet: 'Phiên âm "logic"', level: 5, topic: 'Học tập',
     example: { cn: '她的分析逻辑非常严密。', pinyin: 'Tā de fēnxī luóji fēicháng yánmì.', vi: 'Lập luận phân tích của cô ấy cực kỳ chặt chẽ.' }
   },
   {

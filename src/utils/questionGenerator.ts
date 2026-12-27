@@ -156,7 +156,7 @@ export function generateDuoQuestions(level: number, count: number, customWords: 
         promptMain: word.hanzi,
         promptSub: word.pinyin,
         speakText: word.hanzi,
-        options: allOpts.map((o) => ({ label: o.meaning, sub: `Hán-Việt: ${o.hanViet}` })),
+        options: allOpts.map((o) => ({ label: o.meaning })),
         correctIndex,
         word
       };

@@ -19,7 +19,7 @@ export const VOCAB_HSK_1_TO_3: VocabWord[] = [
   },
   {
     id: 'h1-04', hanzi: '没关系', pinyin: 'méi guān xi', tones: [2, 1, 5],
-    meaning: 'Không sao đâu', hanViet: 'Một quan hệ', level: 1, topic: 'Chào hỏi',
+    meaning: 'Không sao đâu', hanViet: 'Vô/Mạt quan hệ (không liên quan)', level: 1, topic: 'Chào hỏi',
     example: { cn: '没关系，下次注意就好。', pinyin: 'Méi guānxi, xià cì zhùyì jiù hǎo.', vi: 'Không sao đâu, lần sau chú ý là được.' }
   },
   {
@@ -104,12 +104,12 @@ export const VOCAB_HSK_1_TO_3: VocabWord[] = [
   },
   {
     id: 'h1-21', hanzi: '吃', pinyin: 'chī', tones: [1],
-    meaning: 'Ăn', hanViet: 'Ngật', level: 1, topic: 'Ăn uống',
+    meaning: 'Ăn', hanViet: 'Cật (ăn)', level: 1, topic: 'Ăn uống',
     example: { cn: '你想吃什么？', pinyin: 'Nǐ xiǎng chī shénme?', vi: 'Bạn muốn ăn gì?' }
   },
   {
     id: 'h1-22', hanzi: '喝', pinyin: 'hē', tones: [1],
-    meaning: 'Uống', hanViet: 'Hát', level: 1, topic: 'Ăn uống',
+    meaning: 'Uống', hanViet: 'Hát (uống)', level: 1, topic: 'Ăn uống',
     example: { cn: '我要喝一杯奶茶。', pinyin: 'Wǒ yào hē yì bēi nǎichá.', vi: 'Tôi muốn uống một ly trà sữa.' }
   },
   {
@@ -246,7 +246,7 @@ export const VOCAB_HSK_1_TO_3: VocabWord[] = [
   },
   {
     id: 'h2-05', hanzi: '便宜', pinyin: 'pián yi', tones: [2, 5],
-    meaning: 'Rẻ', hanViet: 'Tiện nghi', level: 2, topic: 'Mua sắm',
+    meaning: 'Rẻ', hanViet: 'Tiện nghi (nghĩa Trung là rẻ)', level: 2, topic: 'Mua sắm',
     example: { cn: '能便宜一点儿吗？', pinyin: 'Néng piányi yìdiǎnr ma?', vi: 'Có thể rẻ hơn một chút được không?' }
   },
   {
@@ -306,12 +306,12 @@ export const VOCAB_HSK_1_TO_3: VocabWord[] = [
   },
   {
     id: 'h2-17', hanzi: '咖啡', pinyin: 'kā fēi', tones: [1, 1],
-    meaning: 'Cà phê', hanViet: 'Cà phê', level: 2, topic: 'Ăn uống',
+    meaning: 'Cà phê', hanViet: 'Phiên âm "coffee"', level: 2, topic: 'Ăn uống',
     example: { cn: '早上喝一杯冰咖啡真爽。', pinyin: 'Zǎoshang hē yì bēi bīng kāfēi zhēn shuǎng.', vi: 'Sáng uống một ly cà phê đá thật sảng khoái.' }
   },
   {
     id: 'h2-18', hanzi: '好吃', pinyin: 'hǎo chī', tones: [3, 1],
-    meaning: 'Ngon miệng', hanViet: 'Hảo ngật', level: 2, topic: 'Ăn uống',
+    meaning: 'Ngon miệng', hanViet: 'Hảo cật (ăn ngon)', level: 2, topic: 'Ăn uống',
     example: { cn: '这家店的火锅超级好吃！', pinyin: 'Zhè jiā diàn de huǒguō chāojí hǎochī!', vi: 'Lẩu ở quán này siêu ngon!' }
   },
   {
@@ -433,7 +433,7 @@ export const VOCAB_HSK_1_TO_3: VocabWord[] = [
   },
   {
     id: 'h3-14', hanzi: '信用卡', pinyin: 'xìn yòng kǎ', tones: [4, 4, 3],
-    meaning: 'Thẻ tín dụng', hanViet: 'Tín dụng tạp', level: 3, topic: 'Mua sắm',
+    meaning: 'Thẻ tín dụng', hanViet: 'Tín dụng (thẻ)', level: 3, topic: 'Mua sắm',
     example: { cn: '请问这里可以刷信用卡吗？', pinyin: 'Qǐngwèn zhèlǐ kěyǐ shuā xìnyòngkǎ ma?', vi: 'Xin hỏi ở đây có quẹt thẻ tín dụng được không?' }
   },
   {
@@ -478,7 +478,7 @@ export const VOCAB_HSK_1_TO_3: VocabWord[] = [
   },
   {
     id: 'h3-23', hanzi: '锻炼', pinyin: 'duàn liàn', tones: [4, 4],
-    meaning: 'Rèn luyện, tập thể dục', hanViet: 'Đoàn luyện', level: 3, topic: 'Sức khỏe',
+    meaning: 'Rèn luyện, tập thể dục', hanViet: 'Đoán luyện (rèn luyện)', level: 3, topic: 'Sức khỏe',
     example: { cn: '他每天早上都去公园锻炼。', pinyin: 'Tā měitiān zǎoshang dōu qù gōngyuán duànliàn.', vi: 'Sáng nào anh ấy cũng ra công viên tập thể dục.' }
   },
   {

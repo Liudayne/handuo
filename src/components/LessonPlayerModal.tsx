@@ -224,7 +224,7 @@ export const LessonPlayerModal: React.FC<Props> = ({
       </header>
 
       {/* Exercise Body */}
-      <main className="flex-1 overflow-y-auto px-4 py-4 flex items-center justify-center">
+      <main className="flex-1 overflow-y-auto px-4 pt-4 pb-8 flex items-start sm:items-center justify-center">
         <div className="max-w-2xl w-full">
           {current?.type === 'intro' && (
             <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-6 sm:p-8 text-center shadow-sm animate-pop">
@@ -375,11 +375,8 @@ export const LessonPlayerModal: React.FC<Props> = ({
                           {profile.showPinyin && <div className="text-xs text-slate-500 mt-1">{opt.pinyin}</div>}
                         </div>
                       ) : (
-                        <div>
+                        <div className="py-1">
                           <div className="text-base font-bold">{opt.meaning}</div>
-                          {profile.showHanViet && (
-                            <div className="text-xs text-slate-400 mt-0.5">Hán-Việt: {opt.hanViet}</div>
-                          )}
                         </div>
                       )}
                     </button>
@@ -543,7 +540,11 @@ export const LessonPlayerModal: React.FC<Props> = ({
                 <CheckCircle2 className="w-8 h-8 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <div>
                   <div className="font-extrabold text-emerald-700 dark:text-emerald-300">Chính xác tuyệt đối!</div>
-                  <div className="text-xs text-emerald-700/80 dark:text-emerald-300/80">Giữ vững phong độ nhé!</div>
+                  <div className="text-xs text-emerald-700/80 dark:text-emerald-300/80">
+                    {current?.type === 'multiple-choice' && profile.showHanViet
+                      ? `${current.word.hanzi} (${current.word.pinyin}) · Hán-Việt: ${current.word.hanViet}`
+                      : 'Giữ vững phong độ nhé!'}
+                  </div>
                 </div>
               </>
             )}
