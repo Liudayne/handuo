@@ -10,6 +10,7 @@ import {
   LogIn,
   Moon,
   PenTool,
+  Smartphone,
   Sun,
   Swords,
   Volume2,
@@ -28,6 +29,7 @@ import { FlashcardView } from './components/FlashcardView';
 import { FloatingTutorBubble } from './components/FloatingTutorBubble';
 import { DuoArenaView } from './components/DuoArenaView';
 import { AuthModal } from './components/AuthModal';
+import { BeforeInstallPromptEvent, InstallAppModal } from './components/InstallAppModal';
 
 export default function App() {
   const {
@@ -77,11 +79,45 @@ export default function App() {
   const [activeLesson, setActiveLesson] = useState<LessonNode | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showInstallModal, setShowInstallModal] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone)
+    );
+  });
+  const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('handuo_hide_install_banner') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [nameDraft, setNameDraft] = useState(profile.name);
 
   useEffect(() => {
     setNameDraft(profile.name);
   }, [profile.name]);
+
+  // Listen for native PWA install prompt (Android Chrome / Desktop) & standalone status
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setIsStandalone(true);
+      setDeferredInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
 
   // First-visit welcome prompt: let new learners sign in OR choose "Học với tư cách khách (Trial)" once
   useEffect(() => {
@@ -136,7 +172,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col overflow-x-clip bg-[#f4f8f7] dark:bg-[#0c1212] text-[#132220] dark:text-[#ecf3f1]">
       {/* ==================== HÀNDUO SIGNATURE TOP BAR WITH FLOATING PILL DOCK ==================== */}
-      <header className="sticky top-0 z-30 bg-[#f4f8f7]/95 dark:bg-[#0c1212]/95 backdrop-blur-md border-b border-[#dce8e4] dark:border-[#1d2c2b]">
+      <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-[#f4f8f7]/95 dark:bg-[#0c1212]/95 backdrop-blur-md border-b border-[#dce8e4] dark:border-[#1d2c2b]">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0">
           {/* Left: Jade Porcelain Emblem */}
           <button
@@ -278,6 +314,17 @@ export default function App() {
             onJumpToExam={handleJumpToExam}
             onJumpToDuo={() => setActiveTab('duo')}
             onOpenTutor={() => setTutorOpenTrigger((n) => n + 1)}
+            showInstallBanner={!isStandalone && !installBannerDismissed}
+            canNativeInstall={Boolean(deferredInstallPrompt)}
+            onOpenInstallGuide={() => setShowInstallModal(true)}
+            onDismissInstallBanner={() => {
+              setInstallBannerDismissed(true);
+              try {
+                localStorage.setItem('handuo_hide_install_banner', '1');
+              } catch {
+                // ignore
+              }
+            }}
           />
         )}
 
@@ -324,7 +371,7 @@ export default function App() {
       </main>
 
       {/* ==================== MOBILE BOTTOM NAVIGATION ==================== */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0f1717]/95 backdrop-blur-md border-t border-[#dce8e4] dark:border-[#1f2f2e] px-1 py-1.5 flex items-center justify-around">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0f1717]/95 backdrop-blur-md border-t border-[#dce8e4] dark:border-[#1f2f2e] px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center justify-around">
         {navItems.map((item) => {
           const active = activeTab === item.id;
           return (
@@ -378,12 +425,26 @@ export default function App() {
           setShowAuthModal(false);
           setShowProfileModal(true);
         }}
+        onOpenInstallGuide={() => {
+          setShowAuthModal(false);
+          setShowInstallModal(true);
+        }}
+        isStandalone={isStandalone}
         isGuestTrial={!authUser && guestTrial}
         firebaseConfigured={firebaseConfigured}
         auth={firebaseAuth}
         authUser={authUser}
         cloudSyncStatus={cloudSyncStatus}
         onManualSync={manualCloudSync}
+      />
+
+      {/* ==================== INSTALL MINI APP (ADD TO HOME SCREEN) MODAL ==================== */}
+      <InstallAppModal
+        open={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
+        isStandalone={isStandalone}
+        deferredPrompt={deferredInstallPrompt}
+        onClearPrompt={() => setDeferredInstallPrompt(null)}
       />
 
       {/* ==================== PROFILE & SETTINGS MODAL ==================== */}
@@ -424,6 +485,30 @@ export default function App() {
                 {authUser ? 'Quản lý →' : 'Mở →'}
               </span>
             </button>
+
+            {/* Mini App Install Shortcut inside Profile Modal */}
+            {!isStandalone && (
+              <button
+                onClick={() => {
+                  setShowProfileModal(false);
+                  setShowInstallModal(true);
+                }}
+                className="w-full p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 flex items-center justify-between gap-3 text-left hover:border-amber-400 transition"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Smartphone className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-[#132220] dark:text-white truncate">
+                      Cài làm Mini App lên Màn hình chính
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Hướng dẫn 3 bước cho iPhone & Android
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-extrabold text-amber-700 dark:text-amber-300 shrink-0">Xem →</span>
+              </button>
+            )}
 
             <div className="space-y-3">
               <div>

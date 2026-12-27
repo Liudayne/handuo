@@ -10,10 +10,12 @@ import {
   MessageSquare,
   PenTool,
   Play,
+  Smartphone,
   Sparkles,
   Swords,
   Unlock,
-  Volume2
+  Volume2,
+  X
 } from 'lucide-react';
 import { ALL_LESSONS, CURRICULUM_UNITS, VOCAB_BY_ID } from '../data/curriculum';
 import { HSK30_GRAMMAR, HSK30_LEVEL_SPECS } from '../data/hsk30Data';
@@ -30,6 +32,10 @@ interface Props {
   onJumpToExam: (level: HSKLevel) => void;
   onJumpToDuo: () => void;
   onOpenTutor: () => void;
+  showInstallBanner?: boolean;
+  canNativeInstall?: boolean;
+  onOpenInstallGuide?: () => void;
+  onDismissInstallBanner?: () => void;
 }
 
 export const LearningPathView: React.FC<Props> = ({
@@ -41,7 +47,11 @@ export const LearningPathView: React.FC<Props> = ({
   onJumpToGrammar,
   onJumpToExam,
   onJumpToDuo,
-  onOpenTutor
+  onOpenTutor,
+  showInstallBanner = false,
+  canNativeInstall = false,
+  onOpenInstallGuide,
+  onDismissInstallBanner
 }) => {
   const [selectedLevel, setSelectedLevel] = useState<HSKLevel>(1);
 
@@ -233,6 +243,50 @@ export const LearningPathView: React.FC<Props> = ({
           </div>
         </div>
       </section>
+
+      {/* ==================== MINI APP (ADD TO HOME SCREEN) SLIM BANNER ==================== */}
+      {showInstallBanner && onOpenInstallGuide && (
+        <section className="hd-card px-4 py-3 flex items-center justify-between gap-3 bg-gradient-to-r from-[#eef7f5] via-white to-amber-50/70 dark:from-[#132221] dark:via-[#131d1d] dark:to-[#1d1c14] border-[#c8e1db] dark:border-[#243937]">
+          <button
+            type="button"
+            onClick={onOpenInstallGuide}
+            className="flex items-center gap-3 min-w-0 flex-1 text-left"
+          >
+            <div className="w-10 h-10 rounded-xl overflow-hidden border-2 border-[#0f766e] shadow-sm bg-white shrink-0">
+              <img src="/mascot-192.png" alt="HànDuo Mini App" className="w-full h-full object-cover object-top" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black text-[#132220] dark:text-white flex items-center gap-1.5 truncate">
+                <Smartphone className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-300 shrink-0" />
+                <span className="truncate">Thêm HànDuo ra Màn hình chính</span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                Mở 1 chạm toàn màn hình như Mini App trên iPhone & Android
+              </div>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenInstallGuide}
+              className="btn-duo-primary px-3 py-1.5 text-[11px] sm:text-xs whitespace-nowrap"
+            >
+              {canNativeInstall ? '📲 Cài ngay' : '📲 Cách cài'}
+            </button>
+            {onDismissInstallBanner && (
+              <button
+                type="button"
+                onClick={onDismissInstallBanner}
+                className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
+                title="Ẩn gợi ý này"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* ==================== QUICK PRONUNCIATION STRIP (Bậc 1 Only — Original 3-Card Row) ==================== */}
       {selectedLevel === 1 && (

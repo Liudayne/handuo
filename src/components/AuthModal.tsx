@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Auth, User } from 'firebase/auth';
-import { Cloud, CloudOff, LogOut, Mail, RefreshCw, Settings, ShieldCheck, Sparkles, UserCheck, UserPlus, X } from 'lucide-react';
+import { Cloud, CloudOff, LogOut, Mail, RefreshCw, Settings, ShieldCheck, Smartphone, Sparkles, UserCheck, UserPlus, X } from 'lucide-react';
 import {
   loginWithEmail,
   loginWithGoogle,
@@ -15,6 +15,8 @@ interface Props {
   onClose: () => void;
   onContinueAsGuest: () => void;
   onOpenSettings: () => void;
+  onOpenInstallGuide: () => void;
+  isStandalone: boolean;
   isGuestTrial: boolean;
   firebaseConfigured: boolean;
   auth: Auth | null;
@@ -28,6 +30,8 @@ export const AuthModal: React.FC<Props> = ({
   onClose,
   onContinueAsGuest,
   onOpenSettings,
+  onOpenInstallGuide,
+  isStandalone,
   isGuestTrial,
   firebaseConfigured,
   auth,
@@ -207,6 +211,16 @@ export const AuthModal: React.FC<Props> = ({
               <Settings className="w-3.5 h-3.5" /> Đổi tên hiển thị & cài đặt học tập
             </button>
 
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={onOpenInstallGuide}
+                className="w-full py-2.5 px-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100/80 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition"
+              >
+                <Smartphone className="w-3.5 h-3.5" /> Cách thêm làm Mini App trên điện thoại
+              </button>
+            )}
+
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 onClick={onManualSync}
@@ -370,11 +384,22 @@ export const AuthModal: React.FC<Props> = ({
                 Học thử ngay không cần tài khoản (lưu tạm trên máy này). Đăng nhập sau vẫn giữ nguyên toàn bộ tiến độ!
               </p>
 
-              <div className="flex items-center justify-between pt-1 text-[11px] text-slate-400">
-                <span className="inline-flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#0f766e]" />
-                  Bảo mật Firebase
-                </span>
+              <div className="flex items-center justify-between pt-1 text-[11px] text-slate-400 flex-wrap gap-2">
+                {!isStandalone ? (
+                  <button
+                    type="button"
+                    onClick={onOpenInstallGuide}
+                    className="inline-flex items-center gap-1 font-bold text-[#0f766e] dark:text-teal-300 hover:underline"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    Cài Mini App lên ĐT
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#0f766e]" />
+                    Bảo mật Firebase
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={onOpenSettings}
