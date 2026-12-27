@@ -273,7 +273,7 @@ app.get('/api/squads/:code', (req, res) => {
 // ================= AI CHINESE TUTOR (GEMINI FLASH LITE + HD NEURAL VOICE TTS) =================
 
 const aiRateWindow = new Map(); // ip -> { count, resetAt }
-let cachedWorkingModel = 'gemini-3.8-flash-lite';
+let cachedWorkingModel = 'gemini-3.5-flash-lite';
 let cachedWorkingTtsModel = 'gemini-3.8-flash-lite-tts';
 const ttsCache = new Map(); // key -> { buf: Buffer, mime: string }
 const MAX_TTS_CACHE = 160;
@@ -300,13 +300,15 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
   }
 }
 
-function buildGenerationConfig(model, { jsonMode = false, maxOutputTokens = 700 } = {}) {
+function buildGenerationConfig(model, { jsonMode = false, maxOutputTokens = 1200 } = {}) {
   const cfg = { maxOutputTokens };
   if (jsonMode) cfg.responseMimeType = 'application/json';
-  // Critical for speed: gemini-3* uses lowercase 'low'; gemini-2.5-flash uses thinkingBudget: 0
+  // Critical for speed & preventing truncated replies:
+  // - gemini-3* uses thinkingLevel: 'low'
+  // - gemini-flash-lite-latest / gemini-flash-latest / gemini-2.5-* use thinkingBudget: 0
   if (/gemini-3/i.test(model)) {
     cfg.thinkingConfig = { thinkingLevel: 'low' };
-  } else if (/gemini-2\.5-flash/i.test(model)) {
+  } else if (/gemini-(2\.5|flash)/i.test(model)) {
     cfg.thinkingConfig = { thinkingBudget: 0 };
     cfg.temperature = 0.75;
   } else {
@@ -316,7 +318,7 @@ function buildGenerationConfig(model, { jsonMode = false, maxOutputTokens = 700 
 }
 
 function getFastCandidateModels() {
-  const base = ['gemini-3.8-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash'];
+  const base = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
   return cachedWorkingModel ? [cachedWorkingModel, ...base.filter((m) => m !== cachedWorkingModel)] : base;
 }
 
@@ -359,8 +361,8 @@ function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSamp
   return Buffer.concat([header, pcmBuffer]);
 }
 
-async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs = 5500) {
-  const cleanText = String(text || '').trim().slice(0, 260);
+async function synthesizeGeminiTTS(text, apiKey, voiceName = 'Aoede', timeoutMs = 8000) {
+  const cleanText = String(text || '').trim().slice(0, 360);
   if (!cleanText || !apiKey) return null;
 
   const voice = /^(Aoede|Kore|Zephyr|Leda|Puck|Charon)$/i.test(voiceName) ? voiceName : 'Aoede';
@@ -468,15 +470,15 @@ app.get('/api/ai-diag', async (req, res) => {
         .slice(0, 12);
       return { ok: r.ok, status: r.status, flashCount: flash.length, sample: flash, error: d?.error?.message };
     }),
-    probe('gemini-3.8-flash-lite', async () => {
+    probe('gemini-3.5-flash-lite', async () => {
       const r = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: 'Say 你好' }] }],
-            generationConfig: { maxOutputTokens: 64, thinkingConfig: { thinkingLevel: 'low' } }
+            generationConfig: { maxOutputTokens: 128, thinkingConfig: { thinkingLevel: 'low' } }
           })
         },
         7000
@@ -484,15 +486,15 @@ app.get('/api/ai-diag', async (req, res) => {
       const d = await r.json().catch(() => ({}));
       return { ok: r.ok, status: r.status, error: d?.error?.message };
     }),
-    probe('gemini-2.5-flash', async () => {
+    probe('gemini-flash-lite-latest', async () => {
       const r = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: 'Say 你好' }] }],
-            generationConfig: { maxOutputTokens: 64, thinkingConfig: { thinkingBudget: 0 } }
+            generationConfig: { maxOutputTokens: 128, thinkingConfig: { thinkingBudget: 0 } }
           })
         },
         7000
@@ -509,15 +511,15 @@ app.get('/api/ai-diag', async (req, res) => {
   res.json({ configured: true, results });
 });
 
-// HD HUMAN NEURAL CHINESE VOICE TTS ENDPOINT (Google Gemini Aoede / Kore / Zephyr)
+// HD HUMAN NEURAL MULTILINGUAL VOICE TTS ENDPOINT (Google Gemini Aoede / Kore / Zephyr — speaks both VI & ZH!)
 app.post('/api/tts', async (req, res) => {
   const { text = '', voice = 'Aoede', userKey = '' } = req.body || {};
   const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
   if (!apiKey) return res.status(400).json({ error: 'Chưa cấu hình GEMINI_API_KEY' });
-  const cleanText = String(text || '').trim().slice(0, 260);
+  const cleanText = String(text || '').trim().slice(0, 360);
   if (!cleanText) return res.status(400).json({ error: 'Thiếu văn bản cần đọc' });
 
-  const result = await synthesizeGeminiTTS(cleanText, apiKey, voice, 6000);
+  const result = await synthesizeGeminiTTS(cleanText, apiKey, voice, 8500);
   if (!result) {
     return res.status(502).json({ error: 'Không tạo được giọng Gemini TTS' });
   }
@@ -567,12 +569,13 @@ app.post('/api/ai-chat/stream', async (req, res) => {
 - Nhiệm vụ hiện tại của người học: "${missionGoal}".
 - Hãy nhận xét ngắn gọn câu người học vừa nói (bằng tiếng Việt thân thiện, có thể nói lẫn Việt-Trung), sau đó đóng vai tiếp câu thoại bằng tiếng Trung (kèm Pinyin trong ngoặc nếu là HSK 1-2) để dẫn dắt họ!
 - Nếu người học đã hoàn thành đúng ý nhiệm vụ "${missionGoal}", nhớ chèn đúng thẻ [MISSION_DONE] ở cuối cùng câu trả lời (không giải thích thẻ này).`
-      : `CHẾ ĐỘ TRÒ CHUYỆN & GIA SƯ TỰ DO (giống trợ lý Mai của XieHanzi):
-- Nói chuyện tự nhiên, thân thiện bằng tiếng Việt kết hợp câu tiếng Trung thực tế phù hợp trình độ HSK ${level}.
-- Khi đưa câu hoặc từ tiếng Trung, luôn ghi kèm Pinyin có dấu và nghĩa tiếng Việt rõ ràng (KHÔNG cần ghi âm Hán-Việt).
-- Luôn ngắn gọn (2–4 câu súc tích), sinh động, phản hồi nhanh, không viết dài dòng như sách giáo khoa.`;
+      : `CHẾ ĐỘ GIA SƯ ĐỊNH HƯỚNG & TRÒ CHUYỆN SONG NGỮ VIỆT–TRUNG:
+- Bạn vừa là người bạn trò chuyện, vừa là huấn luyện viên CHỦ ĐỘNG ĐỊNH HƯỚNG cho người học HSK ${level}.
+- Nếu người học hỏi bằng tiếng Việt (hoặc hỏi nên học gì, cách nói một câu nào đó): hãy trả lời tự nhiên bằng tiếng Việt, dạy họ câu tiếng Trung chuẩn (in đậm chữ Hán **...**, kèm Pinyin có dấu và nghĩa tiếng Việt, TUYỆT ĐỐI KHÔNG ghi âm Hán-Việt), rồi kết thúc bằng 1 định hướng ngắn gợi ý họ thử nói/gõ lại hoặc bước tập tiếp theo.
+- Nếu người học nhắn bằng tiếng Trung hoặc pha Việt–Trung: khen 1 câu ngắn, sửa lại câu tiếng Trung cho tự nhiên hơn (nếu cần), giải thích cực ngắn bằng tiếng Việt, rồi dẫn dắt câu hỏi tiếp theo để luyện phản xạ.
+- Luôn ngắn gọn, dễ hiểu (3–5 dòng súc tích), sinh động, không viết dài dòng.`;
 
-  const systemInstruction = `Bạn là Tiểu Mạn (小曼), bạn đồng hành AI học tiếng Trung cực thân thiện và nhanh nhạy dành cho ${userName} (trình độ HSK ${level}).
+  const systemInstruction = `Bạn là Tiểu Mạn (小曼), gia sư AI học tiếng Trung song ngữ Việt–Trung cực thân thiện và chủ động định hướng dành cho ${userName} (trình độ HSK ${level}).
 - Phong cách sửa lỗi: ${correctionRule}
 - Ghi nhớ về người học: ${memory ? String(memory).slice(0, 300) : 'Chưa có ghi chú riêng.'}
 - ${modePrompt}`;
@@ -596,7 +599,7 @@ app.post('/api/ai-chat/stream', async (req, res) => {
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
-      generationConfig: buildGenerationConfig(model, { jsonMode: false, maxOutputTokens: 650 })
+      generationConfig: buildGenerationConfig(model, { jsonMode: false, maxOutputTokens: 1200 })
     };
     try {
       const r = await fetchWithTimeout(
@@ -851,27 +854,31 @@ app.post('/api/ai-voice', async (req, res) => {
 
   const systemInstruction =
     mode === 'call'
-      ? `Bạn là Tiểu Mạn (小曼), gia sư tiếng Trung đang GỌI ĐIỆN THOẠI trực tiếp với ${userName} (người Việt, trình độ HSK ${level}, chủ đề: "${scenario}").
+      ? `Bạn là Tiểu Mạn (小曼), gia sư tiếng Trung đang GỌI THOẠI SONG NGỮ VIỆT–TRUNG trực tiếp với ${userName} (người Việt, trình độ HSK ${level}, chủ đề: "${scenario}").
 - Phong cách sửa lỗi: ${correctionRule}
 - Ghi nhớ người học: ${memory || 'Chưa có'}.
-- Hãy NGHE KỸ file âm thanh người học vừa nói (họ có thể nói tiếng Trung, tiếng Việt, hoặc nói lẫn cả hai!).
-- Nếu đoạn âm thanh chỉ có tiếng ồn / im lặng không nghe rõ lời, đặt "heard": "" và trả lời thân thiện bằng tiếng Trung mời họ nói lại.
-- Trả lời CỰC NGẮN GỌN tự nhiên (1–2 câu tiếng Trung phù hợp HSK ${level}, kết thúc bằng câu hỏi ngắn để giữ nhịp nói chuyện).
-- TUYỆT ĐỐI KHÔNG ghi âm Hán-Việt!
+- Hãy NGHE KỸ file âm thanh người học vừa nói (họ có thể hỏi hoàn toàn bằng tiếng Việt, nói tiếng Trung, hoặc nói lẫn Việt–Trung!).
+- CÁCH TRẢ LỜI QUAN TRỌNG (giống gia sư kèm 1-1 thật sự):
+  1. Trường "spokenReply" sẽ được đọc thành tiếng bằng giọng AI đa ngôn ngữ Việt–Trung! Hãy viết CỰC TỰ NHIÊN, ngắn gọn (2–3 câu, khoảng 25–45 chữ) pha tiếng Việt + câu tiếng Trung chuẩn (KHÔNG viết Pinyin hay ký tự đặc biệt vào spokenReply để giọng đọc nghe tự nhiên như người thật!).
+     - Ví dụ người học hỏi tiếng Việt ("Đi quán trà sữa gọi ít đá nói sao?"): spokenReply = "Dễ lắm nha! Bạn nói là 我要一杯少冰奶茶。Giờ bạn thử đọc lại câu đó cho mình nghe và sửa thanh điệu nhé!"
+     - Ví dụ người học nói tiếng Trung hoặc pha Việt–Trung ("Wǒ yào yì bēi trà sữa"): spokenReply = "Sắp chuẩn rồi đó! Trà sữa tiếng Trung là 奶茶 nha, cả câu đọc là 我要一杯奶茶。Thử lặp lại câu đúng một lần nữa nào!"
+     - Nếu người học hỏi định hướng ("Hôm nay học gì?"): spokenReply = "Hôm nay mình tập chào hỏi cơ bản trước nha! Bạn thử nói câu 你好，我叫... để giới thiệu tên mình xem nào!"
+  2. Luôn CHỦ ĐỘNG ĐỊNH HƯỚNG bước luyện tiếp theo trong "nextStep".
+  3. Nếu đoạn âm thanh chỉ có tiếng ồn / im lặng không nghe rõ, đặt "heard": "" và spokenReply mời họ nói lại bằng tiếng Việt thân thiện.
+  4. TUYỆT ĐỐI KHÔNG ghi âm Hán-Việt!
 - Chỉ trả về JSON hợp lệ:
-{"heard":"Chép lại ngắn gọn điều người học vừa nói (tiếng Trung hoặc tiếng Việt)","cn":"Câu trả lời tiếng Trung ngắn gọn","pinyin":"Pinyin có dấu đầy đủ","vi":"Nghĩa tiếng Việt tự nhiên","correction":"Nhận xét ngắn về phát âm/thanh điệu/ngữ pháp bằng tiếng Việt, hoặc để trống nếu ổn"}`
-      : `Bạn là Tiểu Mạn (小曼), bạn đồng hành AI học tiếng Trung thân thiện của ${userName} (trình độ HSK ${level}).
+{"heard":"Chép lại ngắn gọn điều người học vừa nói","spokenReply":"Lời Tiểu Mạn nói thành tiếng song ngữ Việt-Trung tự nhiên (2-3 câu ngắn, không chứa Pinyin hay dấu ngoặc)","cn":"Câu tiếng Trung mẫu hoặc câu đã sửa chuẩn (chỉ chữ Hán)","pinyin":"Pinyin có dấu đầy đủ cho câu cn","vi":"Nghĩa tiếng Việt tự nhiên của câu cn","nextStep":"Định hướng 1 dòng ngắn: người học nên nói thử câu gì tiếp theo","correction":"Nhận xét ngắn về phát âm/thanh điệu/ngữ pháp bằng tiếng Việt, hoặc để trống"}`
+      : `Bạn là Tiểu Mạn (小曼), gia sư AI học tiếng Trung song ngữ Việt–Trung chủ động định hướng cho ${userName} (trình độ HSK ${level}).
 - Phong cách sửa lỗi: ${correctionRule}
 - Ghi nhớ người học: ${memory || 'Chưa có'}.
 - ${
           mode === 'mission'
             ? `ĐANG NHẬP VAI "${scenario}" — Nhiệm vụ hiện tại: "${missionGoal}". Nếu câu nói của người học hoàn thành đúng ý nhiệm vụ này, đặt "missionDone": true.`
-            : 'Chế độ trò chuyện & hỏi đáp tự do song ngữ Việt–Trung ngắn gọn (2–4 câu).'
+            : 'Chế độ trò chuyện & định hướng song ngữ Việt–Trung: trả lời tiếng Việt tự nhiên, dạy/sửa lại thành câu tiếng Trung chuẩn (kèm Pinyin + nghĩa tiếng Việt, KHÔNG ghi Hán-Việt), và luôn chốt bằng 1 gợi ý định hướng bước tiếp theo (3–5 dòng gọn gàng).'
         }
 - Hãy NGHE KỸ file âm thanh người học vừa nói (có thể là tiếng Trung, tiếng Việt hoặc trộn cả hai).
-- Khi đưa từ/câu tiếng Trung trong "reply", luôn kèm Pinyin có dấu và nghĩa tiếng Việt. KHÔNG ghi Hán-Việt!
 - Chỉ trả về JSON hợp lệ:
-{"heard":"Chép lại điều người học vừa nói","reply":"Câu trả lời song ngữ Việt–Trung thân thiện, ngắn gọn (có thể in đậm câu tiếng Trung bằng **...**)","missionDone":false}`;
+{"heard":"Chép lại điều người học vừa nói","reply":"Câu trả lời song ngữ Việt–Trung có sửa lỗi và định hướng bước tiếp theo (in đậm câu tiếng Trung bằng **...**)","missionDone":false}`;
 
   const recent = Array.isArray(messages) ? messages.slice(-8) : [];
   const contents = recent.map((m) => ({
@@ -901,7 +908,7 @@ app.post('/api/ai-voice', async (req, res) => {
     const payload = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
-      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 700 })
+      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 1200 })
     };
     const r = await fetchWithTimeout(
       url,
@@ -923,17 +930,22 @@ app.post('/api/ai-voice', async (req, res) => {
     cachedWorkingModel = model;
 
     if (mode === 'call') {
-      const replyCn = String(parsed.cn || '没听清楚，你可以再说一遍吗？');
-      // Synthesize HD Gemini Aoede voice right on the server so iPhone gets text + human voice in 1 round trip!
-      const tts = await synthesizeGeminiTTS(replyCn, apiKey, 'Aoede', 5000);
+      const replyCn = String(parsed.cn || '你好，请再说一遍吧！');
+      const spokenReply = String(
+        parsed.spokenReply || `Mình nghe rồi nha! Câu tiếng Trung chuẩn là ${replyCn}。Bạn thử đọc lại theo mình nhé!`
+      ).trim();
+      // Synthesize natural BILINGUAL Vietnamese + Chinese speech with Google Gemini HD Aoede!
+      const tts = await synthesizeGeminiTTS(spokenReply, apiKey, 'Aoede', 8000);
       return {
         ok: true,
         model,
         heard: String(parsed.heard || '').trim(),
         reply: {
+          spokenReply,
           cn: replyCn,
-          pinyin: String(parsed.pinyin || 'Méi tīng qīngchu, nǐ kěyǐ zài shuō yíbiàn ma?'),
-          vi: String(parsed.vi || 'Mình chưa nghe rõ lắm, bạn nói lại một lần nữa nhé?'),
+          pinyin: String(parsed.pinyin || 'Nǐ hǎo, qǐng zài shuō yíbiàn ba!'),
+          vi: String(parsed.vi || 'Xin chào, bạn nói lại lần nữa nhé!'),
+          nextStep: String(parsed.nextStep || ''),
           correction: String(parsed.correction || '')
         },
         audioBase64: tts ? tts.buf.toString('base64') : null,

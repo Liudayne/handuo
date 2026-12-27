@@ -32,8 +32,9 @@ export function getGlobalSpeechRate(): number {
   return globalSpeechRate;
 }
 
-function mapHdPlaybackRate(slow?: boolean, customRate?: number): number {
+function mapHdPlaybackRate(slow?: boolean, customRate?: number, bilingual?: boolean): number {
   if (slow) return 0.72;
+  if (bilingual) return 1.0;
   const r = customRate ?? globalSpeechRate;
   // Natural neural voices already pace cleanly; map 0.55 / 0.72 / 0.95 to pleasant 0.78 / 0.90 / 1.02
   if (r <= 0.6) return 0.78;
@@ -69,10 +70,16 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   };
 }
 
+function pickVietnameseVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  return voices.find((v) => v.lang.toLowerCase().startsWith('vi')) || null;
+}
+
 function speakWithBrowserFallback(
   text: string,
   seq: number,
-  options?: { slow?: boolean; rate?: number; onEnd?: () => void }
+  options?: { slow?: boolean; rate?: number; onEnd?: () => void; bilingual?: boolean }
 ) {
   if (seq !== speakSeq) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
@@ -82,11 +89,19 @@ function speakWithBrowserFallback(
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    const voice = pickChineseVoice();
-    if (voice) utter.voice = voice;
-    utter.lang = 'zh-CN';
-    const rate = options?.rate ?? (options?.slow ? 0.45 : globalSpeechRate);
-    utter.rate = rate;
+    const hasVietnamese = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(text);
+    if (options?.bilingual || hasVietnamese) {
+      const viVoice = pickVietnameseVoice();
+      if (viVoice) utter.voice = viVoice;
+      utter.lang = 'vi-VN';
+      utter.rate = options?.slow ? 0.75 : 1.0;
+    } else {
+      const voice = pickChineseVoice();
+      if (voice) utter.voice = voice;
+      utter.lang = 'zh-CN';
+      utter.rate = options?.rate ?? (options?.slow ? 0.45 : globalSpeechRate);
+    }
+    const rate = utter.rate;
     utter.pitch = 1.0;
 
     let done = false;
@@ -166,7 +181,7 @@ function playObjectUrlOnSharedAudio(
 export function playBase64Audio(
   base64: string,
   mimeType = 'audio/wav',
-  options?: { slow?: boolean; rate?: number; onEnd?: () => void; fallbackText?: string }
+  options?: { slow?: boolean; rate?: number; bilingual?: boolean; onEnd?: () => void; fallbackText?: string }
 ) {
   stopSpeaking();
   const seq = speakSeq;
@@ -176,7 +191,7 @@ export function playBase64Audio(
     for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
     const blob = new Blob([bytes], { type: mimeType });
     const url = URL.createObjectURL(blob);
-    const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate);
+    const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate, options?.bilingual);
 
     playObjectUrlOnSharedAudio(
       url,
@@ -224,7 +239,7 @@ function unlockAudioElement() {
 
 export function speakChinese(
   text: string,
-  options?: { slow?: boolean; rate?: number; onEnd?: () => void; voice?: string }
+  options?: { slow?: boolean; rate?: number; bilingual?: boolean; onEnd?: () => void; voice?: string }
 ) {
   const cleanText = text.trim();
   if (typeof window === 'undefined' || !cleanText) {
@@ -236,7 +251,7 @@ export function speakChinese(
   // Synchronously unlock iOS Safari <audio> inside the user's click/tap before async /api/tts fetch!
   if (!audioElUnlocked) unlockAudioElement();
   const seq = speakSeq;
-  const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate);
+  const playbackRate = mapHdPlaybackRate(options?.slow, options?.rate, options?.bilingual);
   const voice = options?.voice || 'Aoede';
   const cacheKey = `${voice}::${cleanText}`;
 
@@ -253,9 +268,9 @@ export function speakChinese(
     return;
   }
 
-  // 2. Fetch Google Gemini HD Neural Voice from /api/tts with strict 4.5s timeout; fallback seamlessly if needed
+  // 2. Fetch Google Gemini HD Neural Voice from /api/tts (supports both VI & ZH!) with 8.5s timeout; fallback seamlessly
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 4500);
+  const timer = window.setTimeout(() => controller.abort(), 8500);
   const userKey = (() => {
     try {
       return localStorage.getItem('handuo_user_gemini_key') || '';

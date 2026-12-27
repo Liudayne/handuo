@@ -254,10 +254,10 @@ const ROLEPLAY_SCENARIOS: RoleplayScenario[] = [
 ];
 
 const FREE_QUICK_CHIPS = [
-  'Hôm nay mình nên học gì?',
-  'Dạy mình 3 câu chào hỏi tự nhiên nhất',
-  'Phân biệt 不 và 没 giúp mình với',
-  'Dạy mình cách order trà sữa bằng tiếng Trung'
+  '🧭 Định hướng hôm nay mình nên học gì?',
+  '🧋 Hỏi tiếng Việt: Gọi trà sữa ít đá nói sao?',
+  '🗣️ Mình tập nói tiếng Trung, Tiểu Mạn sửa giúp nhé',
+  '👋 Dạy mình 3 câu chào hỏi hay dùng nhất'
 ];
 
 const LOCAL_KEY_STORAGE = 'handuo_user_gemini_key';
@@ -266,11 +266,22 @@ const CORRECTION_STORAGE = 'handuo_ai_correction_v1';
 
 type CallPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | 'paused';
 
-/** Extract pure Chinese phrases from a bilingual reply so zh-CN TTS reads cleanly without mangling Vietnamese words */
+/** Extract pure Chinese phrases from a bilingual reply so Mandarin slow-drill plays cleanly */
 function extractChineseForTTS(text: string): string {
   const matches = text.match(/[\u4e00-\u9fff0-9，。！？、]+/g);
   if (!matches) return '';
   return matches.filter((m) => /[\u4e00-\u9fff]/.test(m)).join('，');
+}
+
+/** Clean bilingual reply for natural HD Aoede speech (strip markdown & parenthesized Pinyin) */
+function cleanBilingualForTTS(text: string): string {
+  return text
+    .replace(/\*\*/g, '')
+    .replace(/\([^)]*[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ][^)]*\)/g, '')
+    .replace(/[🧭🧋🗣️👋🎯💡✨🐢🇨🇳🇻🇳📞]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 340);
 }
 
 export const AITutorView: React.FC<Props> = ({
@@ -290,7 +301,7 @@ export const AITutorView: React.FC<Props> = ({
     {
       id: 'welcome-free',
       role: 'assistant',
-      text: `Chào ${userName}! Mình là **Tiểu Mạn (小曼)** — bạn đồng hành học tiếng Trung của bạn. Bạn có thể hỏi bất cứ gì bằng tiếng Việt, nhắn lẫn Việt–Trung, hoặc bấm nút **📞 Nói bằng giọng** để nói chuyện trực tiếp với mình nhé! 你好！(Nǐ hǎo!)`
+      text: `Chào ${userName}! Mình là **Tiểu Mạn (小曼)** — gia sư định hướng song ngữ Việt–Trung của bạn.\n\nBạn cứ hỏi thẳng bằng tiếng Việt (VD: *"Đi quán trà sữa gọi ít đá nói sao?"* hoặc *"Hôm nay mình nên học từ đâu?"*), mình sẽ giải thích bằng tiếng Việt, chỉ câu tiếng Trung chuẩn và dẫn từng bước để bạn tập nói lại! Bấm **📞 Gọi** để nói chuyện trực tiếp bằng giọng thật nhé!`
     }
   ]);
 
@@ -330,10 +341,20 @@ export const AITutorView: React.FC<Props> = ({
   liveCallOpenRef.current = liveCallOpen;
   const [callPhase, setCallPhase] = useState<CallPhase>('idle');
   const [liveHeard, setLiveHeard] = useState('');
-  const [liveReply, setLiveReply] = useState<{ cn: string; pinyin: string; vi: string; correction?: string }>({
-    cn: '你好！我是小曼，今天想聊什么？',
-    pinyin: 'Nǐ hǎo! Wǒ shì Xiǎomàn, jīntiān xiǎng liáo shénme?',
-    vi: 'Xin chào! Mình là Tiểu Mạn, hôm nay bạn muốn nói chuyện gì nào?'
+  const [liveReply, setLiveReply] = useState<{
+    spokenReply?: string;
+    cn: string;
+    pinyin: string;
+    vi: string;
+    nextStep?: string;
+    correction?: string;
+  }>({
+    spokenReply:
+      'Chào bạn! Mình là Tiểu Mạn đây. Hôm nay bạn muốn mình hướng dẫn từ câu chào hỏi cơ bản, hay cứ hỏi bất kỳ câu tiếng Việt nào để mình dịch và sửa sang tiếng Trung cho nhé?',
+    cn: '你好！今天想学什么？',
+    pinyin: 'Nǐ hǎo! Jīntiān xiǎng xué shénme?',
+    vi: 'Xin chào! Hôm nay bạn muốn học gì?',
+    nextStep: 'Hỏi tiếng Việt câu bạn muốn nói (VD: "Gọi trà sữa ít đá nói sao?") hoặc nói thử "你好!"'
   });
   const callHistoryRef = useRef<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
 
@@ -375,17 +396,20 @@ export const AITutorView: React.FC<Props> = ({
     setMissionMessages([{ id: `m-init-${Date.now()}`, role: 'assistant', text: sc.opening }]);
   };
 
-  const speakMessage = (msgId: string, fullText: string, slow = false) => {
-    if (speakingMsgId === msgId && !slow) {
+  const speakMessage = (msgId: string, fullText: string, mode: 'bilingual' | 'cn' | 'slow' = 'bilingual') => {
+    const key = `${msgId}-${mode}`;
+    if (speakingMsgId === key) {
       stopSpeaking();
       setSpeakingMsgId(null);
       return;
     }
-    const cnOnly = extractChineseForTTS(fullText) || fullText;
-    setSpeakingMsgId(msgId);
-    speakChinese(cnOnly, {
-      slow,
-      onEnd: () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur))
+    const textToSpeak =
+      mode === 'bilingual' ? cleanBilingualForTTS(fullText) : extractChineseForTTS(fullText) || fullText;
+    setSpeakingMsgId(key);
+    speakChinese(textToSpeak, {
+      bilingual: mode === 'bilingual',
+      slow: mode === 'slow',
+      onEnd: () => setSpeakingMsgId((cur) => (cur === key ? null : cur))
     });
   };
 
@@ -689,7 +713,10 @@ export const AITutorView: React.FC<Props> = ({
       } else {
         setLiveHeard('(Chưa nghe rõ lời — bạn nói to gần micro hơn nhé!)');
       }
-      callHistoryRef.current = [...callHistoryRef.current, { role: 'assistant' as const, text: String(r.cn || '') }].slice(-10);
+      callHistoryRef.current = [
+        ...callHistoryRef.current,
+        { role: 'assistant' as const, text: String(r.spokenReply || r.cn || '') }
+      ].slice(-10);
 
       setLiveReply(r);
       onEarnXP(5);
@@ -710,11 +737,12 @@ export const AITutorView: React.FC<Props> = ({
 
         if (data.audioBase64) {
           playBase64Audio(data.audioBase64, data.audioMimeType || 'audio/wav', {
-            fallbackText: r.cn,
+            bilingual: true,
+            fallbackText: r.spokenReply || r.cn,
             onEnd: afterSpeak
           });
         } else {
-          speakChinese(r.cn, { onEnd: afterSpeak });
+          speakChinese(r.spokenReply || r.cn, { bilingual: true, onEnd: afterSpeak });
         }
       }
     } catch (err) {
@@ -730,7 +758,8 @@ export const AITutorView: React.FC<Props> = ({
     setErrorMsg(null);
     setLiveHeard('');
     setCallPhase('speaking');
-    speakChinese(liveReply.cn, {
+    speakChinese(liveReply.spokenReply || liveReply.cn, {
+      bilingual: true,
       onEnd: () => {
         if (liveCallOpenRef.current) {
           window.setTimeout(() => {
@@ -1001,7 +1030,6 @@ export const AITutorView: React.FC<Props> = ({
           >
             {activeMessages.map((m) => {
               const hasChinese = /[\u4e00-\u9fff]/.test(m.text);
-              const isSpeakingThis = speakingMsgId === m.id;
               return (
                 <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                   {m.role === 'user' ? (
@@ -1020,22 +1048,34 @@ export const AITutorView: React.FC<Props> = ({
                         )}
                       </div>
 
-                      {!m.streaming && hasChinese && (
-                        <div className="flex items-center gap-2 pt-1">
+                      {!m.streaming && m.text && (
+                        <div className="flex flex-wrap items-center gap-2.5 pt-1">
                           <button
-                            onClick={() => speakMessage(m.id, m.text, false)}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-600"
+                            onClick={() => speakMessage(m.id, m.text, 'bilingual')}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-600"
+                            title="Nghe Tiểu Mạn đọc song ngữ Việt–Trung bằng giọng người thật"
                           >
                             <Volume2 className="w-3.5 h-3.5" />
-                            {isSpeakingThis ? 'Dừng đọc' : 'Nghe'}
+                            {speakingMsgId === `${m.id}-bilingual` ? 'Dừng' : 'Nghe Tiểu Mạn'}
                           </button>
-                          <button
-                            onClick={() => speakMessage(m.id, m.text, true)}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-emerald-600"
-                            title="Nghe chậm riêng phần tiếng Trung"
-                          >
-                            🐢 Chậm
-                          </button>
+                          {hasChinese && (
+                            <>
+                              <button
+                                onClick={() => speakMessage(m.id, m.text, 'cn')}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-600"
+                                title="Chỉ đọc phần câu tiếng Trung"
+                              >
+                                🇨🇳 {speakingMsgId === `${m.id}-cn` ? 'Dừng' : 'Câu Trung'}
+                              </button>
+                              <button
+                                onClick={() => speakMessage(m.id, m.text, 'slow')}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-emerald-600"
+                                title="Nghe chậm riêng phần tiếng Trung"
+                              >
+                                🐢 Chậm
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1384,13 +1424,48 @@ export const AITutorView: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 p-5 space-y-1.5">
-                <div className="font-hanzi text-2xl sm:text-3xl font-extrabold leading-snug">{liveReply.cn}</div>
-                <div className="text-sm font-semibold text-cyan-300">{liveReply.pinyin}</div>
-                <div className="text-sm text-white/75">{liveReply.vi}</div>
+              <div className="rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 p-4 sm:p-5 space-y-3 text-left">
+                {liveReply.spokenReply && (
+                  <p className="text-sm sm:text-[15px] leading-relaxed text-white/95 font-medium">
+                    👩🏻‍🏫 {liveReply.spokenReply}
+                  </p>
+                )}
+
+                <div className="rounded-2xl bg-black/25 border border-white/10 px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-hanzi text-xl sm:text-2xl font-extrabold leading-snug text-white">
+                      {liveReply.cn}
+                    </div>
+                    <div className="text-xs sm:text-sm font-semibold text-cyan-300 mt-0.5">{liveReply.pinyin}</div>
+                    <div className="text-xs text-white/70 mt-0.5">{liveReply.vi}</div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      primeSpeech();
+                      recorderRef.current?.cancel();
+                      setCallPhase('speaking');
+                      speakChinese(liveReply.cn, {
+                        onEnd: () => {
+                          if (liveCallOpenRef.current) setCallPhase('paused');
+                        }
+                      });
+                    }}
+                    className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white shrink-0"
+                    title="Nghe riêng câu tiếng Trung"
+                  >
+                    <Volume2 className="w-5 h-5" />
+                  </button>
+                </div>
+
                 {liveReply.correction && (
-                  <div className="pt-2 mt-2 border-t border-white/10 text-xs text-amber-300 font-semibold">
-                    💡 {liveReply.correction}
+                  <div className="text-xs text-amber-300 font-semibold">
+                    💡 Sửa nhẹ: {liveReply.correction}
+                  </div>
+                )}
+
+                {liveReply.nextStep && (
+                  <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/35 px-3 py-2 text-xs text-emerald-200 font-bold">
+                    🧭 Định hướng: {liveReply.nextStep}
                   </div>
                 )}
               </div>
