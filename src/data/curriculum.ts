@@ -21,30 +21,30 @@ export const CURRICULUM_UNITS: CurriculumUnit[] = [
   {
     id: 'unit-0',
     level: 1,
-    badge: 'Âm và thanh · Nhập môn',
-    title: 'Âm và thanh · Chào hỏi đầu tiên',
-    description: 'Bắt đầu từ con số 0: nắm chắc 4 thanh điệu, thanh nhẹ, biến điệu và những câu chào tự nhiên nhất.',
-    colorFrom: 'from-rose-600',
-    colorTo: 'to-red-600',
-    accentBg: 'bg-rose-600',
+    badge: 'Mở màn · Giao tiếp cốt lõi',
+    title: 'Phát âm chuẩn & Những câu nói đầu tiên',
+    description: 'Khởi động từ con số 0: tự tin chào hỏi bạn mới, cảm ơn, xin lỗi và bắt chuyện tự nhiên.',
+    colorFrom: 'from-teal-600',
+    colorTo: 'to-emerald-600',
+    accentBg: 'bg-teal-600',
     lessons: [
       {
         id: 'l0-1',
         unitId: 'unit-0',
-        title: 'Xin chào, cảm ơn, tạm biệt',
+        title: 'Chào hỏi lịch sự & Đáp lời tự nhiên',
         subtitle: '你好 · 您好 · 谢谢 · 对不起 · 没关系',
         level: 1,
         emoji: '👋',
         wordIds: ['h1-01', 'h30-101', 'h1-02', 'h30-103', 'h1-03', 'h1-04', 'h1-05'],
         kind: 'pinyin',
-        sampleCn: '老师，您好！',
-        samplePinyin: 'Lǎoshī, nín hǎo!',
-        context: 'Buổi học đầu tiên: chào cô giáo, va phải bạn ở cửa lớp, cảm ơn và chào tạm biệt.',
+        sampleCn: '你好，很高兴认识你！',
+        samplePinyin: 'Nǐ hǎo, hěn gāoxìng rènshi nǐ!',
+        context: 'Gặp gỡ bạn học mới tại quán cà phê: bắt chuyện, cảm ơn khi được giúp đỡ và chào hẹn gặp lại.',
         outcomes: [
-          'Chào hỏi lịch sự với thầy cô (您好) và bạn bè (你好).',
-          'Xin lỗi (对不起), cảm ơn (谢谢) và đáp lại tự nhiên (没关系 / 不客气).'
+          'Phân biệt cách chào thân mật (你好) và chào kính trọng (您好).',
+          'Nói lời cảm ơn, xin lỗi và phản hồi tự nhiên (不客气 / 没关系).'
         ],
-        cultureTip: '您好 (nín hǎo) dùng với thầy cô, người lớn tuổi hoặc khách hàng; 你好 (nǐ hǎo) dùng với bạn bè ngang vai.',
+        cultureTip: 'Khi cảm ơn người thân hoặc bạn bè thân thiết, người Trung ít nói 谢谢 quá trang trọng mà hay nói 谢啦 (xiè la) cho gần gũi.',
         grammarIds: ['g1-shi', 'g1-ma'],
         estimatedMins: 10
       },

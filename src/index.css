@@ -8,12 +8,12 @@
     -webkit-tap-highlight-color: transparent;
   }
   body {
-    background-color: #faf8f3;
-    color: #1f1d1a;
+    background-color: #f4f8f7;
+    color: #132220;
   }
   .dark body {
-    background-color: #121110;
-    color: #f4f1ea;
+    background-color: #0c1212;
+    color: #ecf3f1;
   }
 }
 
@@ -21,15 +21,15 @@
   font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
 
-/* Warm XieHanzi-inspired tactile buttons (crimson primary + warm sand secondary) */
+/* Signature HànDuo Jade Porcelain buttons */
 .btn-duo {
   @apply font-bold rounded-2xl transition-all duration-150 active:scale-[0.98] select-none;
 }
 .btn-duo-primary {
-  @apply btn-duo bg-[#d61f26] hover:bg-[#bf1920] text-white shadow-sm;
+  @apply btn-duo bg-[#0f766e] hover:bg-[#115e59] text-white shadow-sm shadow-teal-900/10;
 }
 .btn-duo-secondary {
-  @apply btn-duo bg-white dark:bg-[#1f1d1a] hover:bg-[#f4efe6] dark:hover:bg-[#2a2723] text-[#1f1d1a] dark:text-[#f4f1ea] border border-[#e5ddd0] dark:border-[#322e29];
+  @apply btn-duo bg-white dark:bg-[#141f1f] hover:bg-[#eaf3f1] dark:hover:bg-[#1c2b2b] text-[#132220] dark:text-[#ecf3f1] border border-[#d6e4e0] dark:border-[#243635];
 }
 .btn-duo-amber {
   @apply btn-duo bg-amber-400 hover:bg-amber-300 text-amber-950;
@@ -38,9 +38,10 @@
   @apply btn-duo bg-rose-600 hover:bg-rose-500 text-white;
 }
 
-/* Warm cream surface cards */
-.xh-card {
-  @apply bg-white dark:bg-[#1c1a18] border border-[#e9e2d6] dark:border-[#2e2a26] rounded-2xl shadow-[0_1px_3px_rgba(31,29,26,0.04)];
+/* Signature HànDuo Porcelain Cards */
+.xh-card,
+.hd-card {
+  @apply bg-white dark:bg-[#131d1d] border border-[#dce8e4] dark:border-[#223231] rounded-3xl shadow-[0_2px_10px_rgba(15,118,110,0.04)];
 }
 
 /* 3D Flashcard Flip */
@@ -60,22 +61,22 @@
 /* Mi-zi-ge (Chinese rice grid) background for stroke writing */
 .mizige-grid {
   background-image:
-    linear-gradient(to right, rgba(214, 31, 38, 0.16) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(214, 31, 38, 0.16) 1px, transparent 1px),
-    linear-gradient(45deg, transparent 49.5%, rgba(214, 31, 38, 0.11) 49.5%, rgba(214, 31, 38, 0.11) 50.5%, transparent 50.5%),
-    linear-gradient(-45deg, transparent 49.5%, rgba(214, 31, 38, 0.11) 49.5%, rgba(214, 31, 38, 0.11) 50.5%, transparent 50.5%);
+    linear-gradient(to right, rgba(15, 118, 110, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 118, 110, 0.16) 1px, transparent 1px),
+    linear-gradient(45deg, transparent 49.5%, rgba(15, 118, 110, 0.11) 49.5%, rgba(15, 118, 110, 0.11) 50.5%, transparent 50.5%),
+    linear-gradient(-45deg, transparent 49.5%, rgba(15, 118, 110, 0.11) 49.5%, rgba(15, 118, 110, 0.11) 50.5%, transparent 50.5%);
   background-size: 50% 50%, 50% 50%, 100% 100%, 100% 100%;
   background-position: 0 0, 0 0, center, center;
 }
 
-/* Tone colors (Standard Pleco/XieHanzi-inspired color scheme) */
-.tone-1 { color: #dc2626; } /* Red - flat high ā */
+/* Tone colors */
+.tone-1 { color: #e11d48; } /* Rose - flat high ā */
 .tone-2 { color: #059669; } /* Emerald - rising á */
 .tone-3 { color: #2563eb; } /* Blue - dipping ǎ */
 .tone-4 { color: #9333ea; } /* Purple - falling à */
 .tone-5 { color: #64748b; } /* Neutral slate */
 
-.dark .tone-1 { color: #f87171; }
+.dark .tone-1 { color: #fb7185; }
 .dark .tone-2 { color: #34d399; }
 .dark .tone-3 { color: #60a5fa; }
 .dark .tone-4 { color: #c084fc; }
@@ -93,9 +94,9 @@
 }
 
 @keyframes pop {
-  0% { transform: scale(0.95); opacity: 0; }
+  0% { transform: scale(0.96); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
 }
 .animate-pop {
-  animation: pop 0.22s ease-out forwards;
+  animation: pop 0.2s ease-out forwards;
 }

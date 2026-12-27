@@ -169,10 +169,10 @@ export const MockExamView: React.FC<Props> = ({ initialLevel = 1, soundEnabled, 
       <div className="max-w-4xl mx-auto pb-24 space-y-6">
         <div className="xh-card p-6 sm:p-8 space-y-6">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-[#d61f26]/10 text-[#d61f26] mb-3">
-              <GraduationCap className="w-4 h-4" /> Đề thi mô phỏng chuẩn HSK 3.0
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-teal-100 dark:bg-teal-950 text-[#0f766e] dark:text-teal-300 mb-3">
+              <GraduationCap className="w-4 h-4" /> Đánh giá năng lực chuẩn HSK 3.0
             </span>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Thi thử HSK 3.0 theo cấp độ</h1>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Kiểm tra & Thi thử HSK 3.0</h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               Chấm điểm tức thì gồm 3 phần: <strong>Nghe hiểu</strong> · <strong>Đọc hiểu</strong> · <strong>Điền từ ngữ cảnh</strong>. Đạt từ <strong>80%</strong> là vượt cấp!
             </p>
@@ -189,12 +189,12 @@ export const MockExamView: React.FC<Props> = ({ initialLevel = 1, soundEnabled, 
                   onClick={() => setSelectedLevel(sp.level)}
                   className={`p-3.5 rounded-2xl border text-left transition ${
                     selectedLevel === sp.level
-                      ? 'bg-[#f4efe6] dark:bg-[#2a2723] border-[#d61f26] ring-2 ring-[#d61f26]/20'
-                      : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29] hover:border-[#d61f26]/40'
+                      ? 'bg-[#e8f4f1] dark:bg-[#172827] border-[#0f766e] ring-2 ring-[#0f766e]/20'
+                      : 'bg-white dark:bg-[#131d1d] border-[#d6e4e0] dark:border-[#243635] hover:border-[#0f766e]/40'
                   }`}
                 >
-                  <div className="text-sm font-black text-[#1f1d1a] dark:text-white">{sp.shortLabel}</div>
-                  <div className="text-[11px] font-bold text-[#d61f26] mt-0.5">{sp.stageBadge}</div>
+                  <div className="text-sm font-black text-[#132220] dark:text-white">{sp.shortLabel}</div>
+                  <div className="text-[11px] font-bold text-[#0f766e] dark:text-teal-300 mt-0.5">{sp.stageBadge}</div>
                   <div className="text-[11px] text-slate-400 mt-1">{sp.wordsTotal}</div>
                 </button>
               ))}
@@ -215,8 +215,8 @@ export const MockExamView: React.FC<Props> = ({ initialLevel = 1, soundEnabled, 
                   onClick={() => setQuestionCount(opt.n)}
                   className={`p-4 rounded-2xl border text-left transition ${
                     questionCount === opt.n
-                      ? 'bg-[#f4efe6] dark:bg-[#2a2723] border-[#d61f26]'
-                      : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29]'
+                      ? 'bg-[#e8f4f1] dark:bg-[#172827] border-[#0f766e]'
+                      : 'bg-white dark:bg-[#131d1d] border-[#d6e4e0] dark:border-[#243635]'
                   }`}
                 >
                   <div className="font-extrabold text-sm">{opt.title}</div>
@@ -258,7 +258,7 @@ export const MockExamView: React.FC<Props> = ({ initialLevel = 1, soundEnabled, 
         {/* Top Exam Status Bar */}
         <div className="xh-card px-5 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#d61f26]/10 text-[#d61f26]">
+            <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-teal-100 dark:bg-teal-950 text-[#0f766e] dark:text-teal-300">
               {levelSpec.shortLabel}
             </span>
             <span className="text-xs sm:text-sm font-extrabold">
@@ -285,7 +285,7 @@ export const MockExamView: React.FC<Props> = ({ initialLevel = 1, soundEnabled, 
 
         {/* Question Card */}
         <div className="xh-card p-6 sm:p-8 space-y-6">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-[#d61f26]">{q.sectionLabel}</div>
+          <div className="text-xs font-extrabold uppercase tracking-wider text-[#0f766e] dark:text-teal-400">{q.sectionLabel}</div>
 
           {q.section === 'listening' ? (
             <div className="text-center space-y-4 py-2">
@@ -327,13 +327,13 @@ export const MockExamView: React.FC<Props> = ({ initialLevel = 1, soundEnabled, 
                   }}
                   className={`p-4 rounded-2xl border-2 text-left transition flex items-center gap-3 ${
                     isSelected
-                      ? 'bg-[#f4efe6] dark:bg-[#2a2723] border-[#d61f26] font-extrabold'
-                      : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29] hover:border-[#d61f26]/40'
+                      ? 'bg-[#e8f4f1] dark:bg-[#172827] border-[#0f766e] font-extrabold'
+                      : 'bg-white dark:bg-[#131d1d] border-[#d6e4e0] dark:border-[#243635] hover:border-[#0f766e]/40'
                   }`}
                 >
                   <span
                     className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${
-                      isSelected ? 'bg-[#d61f26] text-white' : 'bg-[#f4efe6] dark:bg-[#2a2723] text-slate-500'
+                      isSelected ? 'bg-[#0f766e] text-white' : 'bg-[#e8f4f1] dark:bg-[#1a2928] text-slate-500'
                     }`}
                   >
                     {String.fromCharCode(65 + idx)}
@@ -433,7 +433,7 @@ export const MockExamView: React.FC<Props> = ({ initialLevel = 1, soundEnabled, 
                 </div>
                 <button
                   onClick={() => speakChinese(q.word.hanzi)}
-                  className="p-2 rounded-xl bg-[#faf8f3] dark:bg-[#2a2723] text-[#d61f26] shrink-0"
+                  className="p-2 rounded-xl bg-[#e8f4f1] dark:bg-[#192827] text-[#0f766e] dark:text-teal-300 shrink-0"
                   title="Nghe lại từ này"
                 >
                   <Volume2 className="w-4 h-4" />

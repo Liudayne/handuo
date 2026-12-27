@@ -72,9 +72,9 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
         height: 150,
         padding: 10,
         showOutline: true,
-        strokeColor: '#1f1d1a',
-        radicalColor: '#d61f26',
-        outlineColor: '#dfd7ca',
+        strokeColor: '#132220',
+        radicalColor: '#0f766e',
+        outlineColor: '#d2e2de',
         strokeAnimationSpeed: 1.2,
         delayBetweenStrokes: 180
       });
@@ -97,14 +97,14 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
-              <BookOpen className="w-6 h-6 text-[#d61f26]" />
-              Từ điển HSK 3.0 & Bút thuận
+              <BookOpen className="w-6 h-6 text-[#0f766e]" />
+              Kho từ HSK 3.0 & Bút thuận
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               Tra nhanh bằng chữ Hán, Pinyin không dấu (vd: <code className="font-mono">naicha</code>) hoặc nghĩa tiếng Việt · Xem thứ tự nét từng chữ
             </p>
           </div>
-          <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-[#f4efe6] dark:bg-[#2a2723] text-slate-600 dark:text-slate-300">
+          <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-[#e8f4f1] dark:bg-[#192827] text-[#0f766e] dark:text-teal-300">
             {filtered.length} / {allWords.length} từ
           </span>
         </div>
@@ -115,7 +115,7 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Nhập chữ Hán, Pinyin hoặc nghĩa tiếng Việt (VD: 奶茶, gaotie, trà sữa, AI)…"
-            className="w-full pl-11 pr-4 py-3 rounded-2xl bg-[#faf8f3] dark:bg-[#141311] border border-[#e5ddd0] dark:border-[#322e29] text-sm font-medium outline-none focus:border-[#d61f26]"
+            className="w-full pl-11 pr-4 py-3 rounded-2xl bg-[#f4f8f7] dark:bg-[#0e1616] border border-[#d6e4e0] dark:border-[#243635] text-sm font-medium outline-none focus:border-[#0f766e]"
           />
         </div>
 
@@ -125,8 +125,8 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
             onClick={() => setLevelFilter(0)}
             className={`px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border transition ${
               levelFilter === 0
-                ? 'bg-[#1f1d1a] dark:bg-white text-white dark:text-[#1f1d1a] border-transparent'
-                : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29] text-slate-600 dark:text-slate-300'
+                ? 'bg-[#132220] dark:bg-white text-white dark:text-[#132220] border-transparent'
+                : 'bg-white dark:bg-[#131d1d] border-[#d6e4e0] dark:border-[#243635] text-slate-600 dark:text-slate-300'
             }`}
           >
             Tất cả
@@ -137,8 +137,8 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
               onClick={() => setLevelFilter(sp.level)}
               className={`px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border transition ${
                 levelFilter === sp.level
-                  ? 'bg-[#d61f26] text-white border-transparent'
-                  : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29] text-slate-600 dark:text-slate-300'
+                  ? 'bg-[#0f766e] text-white border-transparent'
+                  : 'bg-white dark:bg-[#131d1d] border-[#d6e4e0] dark:border-[#243635] text-slate-600 dark:text-slate-300'
               }`}
             >
               {sp.shortLabel}
@@ -149,7 +149,7 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
 
       {/* 2-Column Split: Word List Left, Stroke & Detail Inspector Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-6 xh-card divide-y divide-[#efe9de] dark:divide-[#2b2722] max-h-[65vh] overflow-y-auto">
+        <div className="lg:col-span-6 xh-card divide-y divide-[#e4efec] dark:divide-[#1f2e2d] max-h-[65vh] overflow-y-auto">
           {filtered.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
               Không tìm thấy từ khớp với “{query}”. Thử gõ Pinyin không dấu hoặc mở rộng sang “Tất cả” nhé!
@@ -166,16 +166,16 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
                   }}
                   className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition ${
                     selected
-                      ? 'bg-[#f4efe6] dark:bg-[#2a2723]'
-                      : 'hover:bg-[#faf8f3] dark:hover:bg-[#22201c]'
+                      ? 'bg-[#e8f4f1] dark:bg-[#192827]'
+                      : 'hover:bg-[#f4f8f7] dark:hover:bg-[#172322]'
                   }`}
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <span className="font-hanzi text-2xl font-black text-[#1f1d1a] dark:text-white shrink-0">
+                    <span className="font-hanzi text-2xl font-black text-[#132220] dark:text-white shrink-0">
                       {w.hanzi}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-[#d61f26] dark:text-rose-400">{w.pinyin}</div>
+                      <div className="text-xs font-bold text-[#0f766e] dark:text-teal-300">{w.pinyin}</div>
                       <div className="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">
                         {w.meaning}
                       </div>
@@ -195,10 +195,10 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 mb-2">
-                <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#d61f26]/10 text-[#d61f26]">
+                <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950 text-[#0f766e] dark:text-teal-300">
                   {levelBadgeLabel(currentWord.level)}
                 </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#f4efe6] dark:bg-[#2a2723] text-slate-600 dark:text-slate-300">
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#e8f4f1] dark:bg-[#192827] text-slate-600 dark:text-slate-300">
                   {currentWord.topic}
                 </span>
               </div>
@@ -235,8 +235,8 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
           </div>
 
           {/* Interactive Stroke-Order Box for each character */}
-          <div className="rounded-2xl bg-[#faf8f3] dark:bg-[#141311] border border-[#e9e2d6] dark:border-[#2e2a26] p-4 flex flex-col sm:flex-row items-center gap-4">
-            <div className="mizige-grid w-[150px] h-[150px] rounded-xl bg-white border border-[#e5ddd0] shrink-0 flex items-center justify-center overflow-hidden">
+          <div className="rounded-2xl bg-[#f4f8f7] dark:bg-[#0e1616] border border-[#dce8e4] dark:border-[#223231] p-4 flex flex-col sm:flex-row items-center gap-4">
+            <div className="mizige-grid w-[150px] h-[150px] rounded-xl bg-white border border-[#d6e4e0] shrink-0 flex items-center justify-center overflow-hidden">
               <div ref={writerHostRef} />
             </div>
 
@@ -253,8 +253,8 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
                         onClick={() => setActiveCharIdx(idx)}
                         className={`w-9 h-9 rounded-xl font-hanzi text-lg font-black border transition ${
                           idx === activeCharIdx
-                            ? 'bg-[#d61f26] text-white border-transparent'
-                            : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29]'
+                            ? 'bg-[#0f766e] text-white border-transparent'
+                            : 'bg-white dark:bg-[#131d1d] border-[#d6e4e0] dark:border-[#243635]'
                         }`}
                       >
                         {ch}
@@ -269,7 +269,7 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
                   onClick={() => writerRef.current?.animateCharacter()}
                   className="btn-duo-secondary px-3.5 py-2 text-xs flex items-center gap-1.5"
                 >
-                  <Play className="w-3.5 h-3.5 text-[#d61f26]" /> Xem nét viết
+                  <Play className="w-3.5 h-3.5 text-[#0f766e]" /> Xem nét viết
                 </button>
                 <button
                   onClick={() => onPracticeWriting(currentWord.hanzi)}
@@ -282,7 +282,7 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
           </div>
 
           {/* Example Sentence */}
-          <div className="rounded-2xl bg-[#faf8f3] dark:bg-[#141311] border border-[#e9e2d6] dark:border-[#2e2a26] p-4 space-y-1.5">
+          <div className="rounded-2xl bg-[#f4f8f7] dark:bg-[#0e1616] border border-[#dce8e4] dark:border-[#223231] p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                 Câu ví dụ thực tế
@@ -290,14 +290,14 @@ export const DictionaryView: React.FC<Props> = ({ profile, onPracticeWriting }) 
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => speakChinese(currentWord.example.cn)}
-                  className="p-1.5 rounded-lg bg-white dark:bg-[#1c1a18] border border-[#e5ddd0] dark:border-[#322e29] text-[#d61f26]"
+                  className="p-1.5 rounded-lg bg-white dark:bg-[#131d1d] border border-[#d6e4e0] dark:border-[#243635] text-[#0f766e]"
                   title="Nghe câu ví dụ"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => speakChinese(currentWord.example.cn, { slow: true })}
-                  className="px-2 py-1 rounded-lg bg-white dark:bg-[#1c1a18] border border-[#e5ddd0] dark:border-[#322e29] text-xs"
+                  className="px-2 py-1 rounded-lg bg-white dark:bg-[#131d1d] border border-[#d6e4e0] dark:border-[#243635] text-xs"
                   title="Nghe chậm"
                 >
                   🐢

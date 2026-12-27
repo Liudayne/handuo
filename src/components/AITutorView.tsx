@@ -76,49 +76,49 @@ interface RoleplayScenario {
 
 const ROLEPLAY_SCENARIOS: RoleplayScenario[] = [
   {
-    id: 'rp-classmate',
-    emoji: '👋',
-    title: 'Xin chào, cảm ơn, tạm biệt',
+    id: 'rp-cafe-friend',
+    emoji: '☕',
+    title: 'Làm quen bạn mới ở quán cà phê',
     level: 1,
-    opening: 'Chào bạn! Mình đóng vai bạn cùng lớp nhé. Mình lỡ va vào bạn ở cửa lớp: **对不起！对不起！** (Duìbuqǐ! — Xin lỗi!)',
+    opening: 'Chào bạn! Mình đóng vai một bạn người Trung Quốc ngồi bàn bên cạnh ở quán cà phê nhé: **你好！请问这里有人吗？** (Nǐ hǎo! Qǐngwèn zhèlǐ yǒu rén ma? — Chào bạn, cho hỏi chỗ này có ai ngồi chưa?)',
     missions: [
       {
-        title: 'Đáp lại lời xin lỗi',
-        hint: '没关系 (méi guānxi) · Không sao đâu',
+        title: 'Chào lại & mời bạn ngồi',
+        hint: '你好，没有人，请坐！(Nǐ hǎo, méiyǒu rén, qǐng zuò!)',
         chips: [
-          { pinyin: 'méi guānxi', hanzi: '没关系' },
-          { pinyin: 'méi wèntí', hanzi: '没问题' },
-          { pinyin: 'bú kèqi', hanzi: '不客气' },
-          { pinyin: 'nǐ hǎo', hanzi: '你好' }
+          { pinyin: 'nǐ hǎo', hanzi: '你好' },
+          { pinyin: 'méiyǒu rén', hanzi: '没有人' },
+          { pinyin: 'qǐng zuò', hanzi: '请坐' },
+          { pinyin: 'bú kèqi', hanzi: '不客气' }
         ]
       },
       {
-        title: 'Cảm ơn khi được nhường đường',
-        hint: '谢谢你 (xièxie nǐ) · Cảm ơn bạn',
-        chips: [
-          { pinyin: 'xièxie', hanzi: '谢谢' },
-          { pinyin: 'nǐ', hanzi: '你' },
-          { pinyin: 'hěn hǎo', hanzi: '很好' },
-          { pinyin: 'qǐng', hanzi: '请' }
-        ]
-      },
-      {
-        title: 'Hỏi tên bạn cùng lớp',
-        hint: '你叫什么名字？(Nǐ jiào shénme míngzi?) · Bạn tên gì?',
+        title: 'Hỏi tên & làm quen',
+        hint: '你叫什么名字？很高兴认识你！(Nǐ jiào shénme míngzi?)',
         chips: [
           { pinyin: 'nǐ jiào', hanzi: '你叫' },
           { pinyin: 'shénme', hanzi: '什么' },
           { pinyin: 'míngzi', hanzi: '名字' },
+          { pinyin: 'hěn gāoxìng', hanzi: '很高兴' }
+        ]
+      },
+      {
+        title: 'Hỏi kết bạn WeChat',
+        hint: '可以加你的微信吗？(Kěyǐ jiā nǐ de Wēixìn ma?)',
+        chips: [
+          { pinyin: 'kěyǐ ma', hanzi: '可以吗' },
+          { pinyin: 'jiā', hanzi: '加' },
+          { pinyin: 'Wēixìn', hanzi: '微信' },
           { pinyin: 'péngyou', hanzi: '朋友' }
         ]
       },
       {
-        title: 'Chào tạm biệt hẹn mai gặp',
-        hint: '明天见，再见！(Míngtiān jiàn, zàijiàn!)',
+        title: 'Chào tạm biệt hẹn gặp lại',
+        hint: '下次见，再见！(Xià cì jiàn, zàijiàn!)',
         chips: [
-          { pinyin: 'míngtiān jiàn', hanzi: '明天见' },
+          { pinyin: 'xià cì jiàn', hanzi: '下次见' },
           { pinyin: 'zàijiàn', hanzi: '再见' },
-          { pinyin: 'gāoxìng', hanzi: '高兴' },
+          { pinyin: 'xièxie', hanzi: '谢谢' },
           { pinyin: 'yìqǐ', hanzi: '一起' }
         ]
       }
@@ -912,7 +912,7 @@ export const AITutorView: React.FC<Props> = ({
                   onClick={() => setLevel(lv)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
                     level === lv
-                      ? 'bg-[#d61f26] text-white'
+                      ? 'bg-[#0f766e] text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                   }`}
                 >
@@ -1034,11 +1034,11 @@ export const AITutorView: React.FC<Props> = ({
               return (
                 <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                   {m.role === 'user' ? (
-                    <div className="max-w-[84%] rounded-3xl rounded-tr-md bg-rose-600 text-white px-4 py-2.5 text-sm sm:text-[15px] font-semibold font-hanzi shadow-sm">
+                    <div className="max-w-[84%] rounded-3xl rounded-tr-md bg-[#0f766e] text-white px-4 py-2.5 text-sm sm:text-[15px] font-semibold font-hanzi shadow-sm">
                       {m.text}
                     </div>
                   ) : (
-                    <div className="max-w-[90%] rounded-3xl rounded-tl-md bg-[#f5f0e6] dark:bg-slate-800/90 border border-[#e7dfd0] dark:border-slate-700 px-4 py-3 space-y-2">
+                    <div className="max-w-[90%] rounded-3xl rounded-tl-md bg-[#eef6f4] dark:bg-slate-800/90 border border-[#d6e6e2] dark:border-slate-700 px-4 py-3 space-y-2">
                       <div className="text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800 dark:text-slate-100">
                         {m.text ? renderMarkdownLite(m.text) : (
                           <span className="inline-flex items-center gap-1 text-slate-400">

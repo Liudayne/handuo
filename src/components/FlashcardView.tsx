@@ -143,8 +143,8 @@ export const FlashcardView: React.FC<Props> = ({
               }}
               className={`px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border ${
                 selectedLevel === tab.id
-                  ? 'bg-[#d61f26] text-white border-transparent shadow-sm'
-                  : 'bg-white dark:bg-[#1c1a18] border-[#e5ddd0] dark:border-[#322e29] text-slate-600 dark:text-slate-300 hover:border-[#d61f26]/40'
+                  ? 'bg-[#0f766e] text-white border-transparent shadow-sm'
+                  : 'bg-white dark:bg-[#131d1d] border-[#d6e4e0] dark:border-[#243635] text-slate-600 dark:text-slate-300 hover:border-[#0f766e]/40'
               }`}
             >
               {tab.label}

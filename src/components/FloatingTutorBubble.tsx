@@ -32,7 +32,6 @@ export const FloatingTutorBubble: React.FC<Props> = ({
 
   return (
     <>
-      {/* Single stable tree so AITutorView keeps chat & mission state across minimize / expand */}
       {hasOpened && (
         <div
           className={
@@ -51,8 +50,8 @@ export const FloatingTutorBubble: React.FC<Props> = ({
           <div
             className={
               expanded
-                ? 'relative z-10 w-full max-w-5xl max-h-[94vh] overflow-y-auto bg-[#faf8f3] dark:bg-[#121110] rounded-3xl border-2 border-[#d61f26]/60 shadow-2xl p-3 sm:p-5 animate-pop'
-                : 'relative w-full h-full shadow-2xl rounded-3xl overflow-hidden border-2 border-[#d61f26]/60 bg-white dark:bg-[#1c1a18] flex flex-col animate-pop'
+                ? 'relative z-10 w-full max-w-5xl max-h-[94vh] overflow-y-auto bg-[#f4f8f7] dark:bg-[#0c1212] rounded-3xl border-2 border-[#0f766e]/60 shadow-2xl p-3 sm:p-5 animate-pop'
+                : 'relative w-full h-full shadow-2xl rounded-3xl overflow-hidden border-2 border-[#0f766e]/60 bg-white dark:bg-[#131d1d] flex flex-col animate-pop'
             }
           >
             <AITutorView
@@ -68,20 +67,20 @@ export const FloatingTutorBubble: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Standalone Floating AI Button outside on every screen (XieHanzi warm crimson accent) */}
+      {/* Standalone Floating AI Companion Pill (Imperial Jade) */}
       {!open && (
         <button
           onClick={openAssistant}
-          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 group flex items-center gap-2 bg-white dark:bg-[#1c1a18] border-2 border-[#d61f26] rounded-full pl-1.5 pr-3.5 py-1.5 shadow-xl hover:scale-105 active:scale-95 transition"
+          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 group flex items-center gap-2 bg-white dark:bg-[#131d1d] border-2 border-[#0f766e] rounded-full pl-1.5 pr-3.5 py-1.5 shadow-xl shadow-teal-900/15 hover:scale-105 active:scale-95 transition"
           title="Mở Gia sư Tiểu Mạn AI (Song ngữ Việt–Trung · Giọng thật Google HD)"
         >
-          <span className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#d61f26] to-amber-500 flex items-center justify-center text-xl shadow-inner">
+          <span className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#0f766e] to-emerald-500 flex items-center justify-center text-xl shadow-inner">
             👩🏻‍🏫
-            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-[#1c1a18]" />
+            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 border-2 border-white dark:border-[#131d1d]" />
           </span>
           <div className="text-left leading-tight">
-            <div className="text-xs font-extrabold text-[#1f1d1a] dark:text-white">Tiểu Mạn AI</div>
-            <div className="text-[10px] font-bold text-[#d61f26] dark:text-rose-400">Hỏi & Nói chuyện</div>
+            <div className="text-xs font-extrabold text-[#132220] dark:text-white">Tiểu Mạn AI</div>
+            <div className="text-[10px] font-bold text-[#0f766e] dark:text-teal-300">Hỏi & Nói chuyện</div>
           </div>
         </button>
       )}
