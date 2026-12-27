@@ -265,12 +265,22 @@ export const LessonPlayerModal: React.FC<Props> = ({
               <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-4 text-left border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Câu ví dụ</span>
-                  <button
-                    onClick={() => speakChinese(current.word.example.cn)}
-                    className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-emerald-500"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => speakChinese(current.word.example.cn)}
+                      className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-emerald-500"
+                      title="Nghe câu ví dụ"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => speakChinese(current.word.example.cn, { slow: true })}
+                      className="px-2 py-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold"
+                      title="Nghe chậm câu ví dụ"
+                    >
+                      🐢
+                    </button>
+                  </div>
                 </div>
                 <div className="font-hanzi text-lg font-bold mt-1">{current.word.example.cn}</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{current.word.example.pinyin}</div>
@@ -444,12 +454,21 @@ export const LessonPlayerModal: React.FC<Props> = ({
                   <div className="text-xs font-bold uppercase text-slate-400">Dịch sang tiếng Trung</div>
                   <div className="text-lg sm:text-xl font-extrabold mt-1">{current.word.example.vi}</div>
                 </div>
-                <button
-                  onClick={() => speakChinese(current.word.example.cn)}
-                  className="btn-duo-secondary px-3.5 py-2.5 flex items-center gap-1.5 text-sm shrink-0"
-                >
-                  <Volume2 className="w-4 h-4 text-emerald-500" /> Nghe gợi ý
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() => speakChinese(current.word.example.cn)}
+                    className="btn-duo-secondary px-3.5 py-2.5 flex items-center gap-1.5 text-sm"
+                  >
+                    <Volume2 className="w-4 h-4 text-emerald-500" /> Nghe
+                  </button>
+                  <button
+                    onClick={() => speakChinese(current.word.example.cn, { slow: true })}
+                    className="btn-duo-secondary px-3 py-2.5 text-sm"
+                    title="Nghe chậm"
+                  >
+                    🐢
+                  </button>
+                </div>
               </div>
 
               {/* Answer tray */}

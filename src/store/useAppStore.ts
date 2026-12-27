@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { UserProfile, VocabWord } from '../types';
 import { reviewSRSCard } from '../utils/srs';
+import { setGlobalSpeechRate } from '../utils/audio';
 
 const STORAGE_KEY = 'handuo_profile_v1';
 
@@ -37,7 +38,8 @@ function createDefaultProfile(): UserProfile {
     darkMode: false,
     showPinyin: true,
     showHanViet: true,
-    soundEnabled: true
+    soundEnabled: true,
+    speechRate: 0.72
   };
 }
 
@@ -70,6 +72,7 @@ export function useAppStore() {
       // ignore quota error
     }
     document.documentElement.classList.toggle('dark', profile.darkMode);
+    setGlobalSpeechRate(profile.speechRate || 0.72);
   }, [profile]);
 
   const syncCheckin = useCallback((next: UserProfile, activityText?: string) => {

@@ -1,6 +1,15 @@
 // Chinese TTS + Synthesized Duolingo-style Web Audio Sound Effects
 
 let cachedVoice: SpeechSynthesisVoice | null = null;
+let globalSpeechRate = 0.72; // Beginner-friendly clear default speed
+
+export function setGlobalSpeechRate(rate: number) {
+  globalSpeechRate = Math.max(0.4, Math.min(1.2, rate));
+}
+
+export function getGlobalSpeechRate(): number {
+  return globalSpeechRate;
+}
 
 function pickChineseVoice(): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
@@ -38,7 +47,8 @@ export function speakChinese(text: string, options?: { slow?: boolean; rate?: nu
     const voice = pickChineseVoice();
     if (voice) utter.voice = voice;
     utter.lang = 'zh-CN';
-    utter.rate = options?.rate ?? (options?.slow ? 0.58 : 0.92);
+    // Slow turtle mode = 0.45x (super clear syllable-by-syllable), default = user's preferred learner rate (0.72x)
+    utter.rate = options?.rate ?? (options?.slow ? 0.45 : globalSpeechRate);
     utter.pitch = 1.0;
     window.speechSynthesis.speak(utter);
   } catch {
@@ -81,21 +91,18 @@ export function playSFX(kind: 'correct' | 'wrong' | 'complete' | 'click' | 'chee
   if (!enabled) return;
   switch (kind) {
     case 'correct':
-      // Bright Duolingo-style two-note chime
-      tone(587.33, 0, 0.14, 'triangle', 0.15); // D5
-      tone(880.0, 0.09, 0.24, 'triangle', 0.16); // A5
+      tone(587.33, 0, 0.14, 'triangle', 0.15);
+      tone(880.0, 0.09, 0.24, 'triangle', 0.16);
       break;
     case 'wrong':
-      // Soft descending thud
       tone(220, 0, 0.14, 'sawtooth', 0.08);
       tone(175, 0.1, 0.2, 'sawtooth', 0.08);
       break;
     case 'complete':
-      // Celebratory arpeggio fanfare
-      tone(523.25, 0, 0.14, 'triangle', 0.15);     // C5
-      tone(659.25, 0.1, 0.14, 'triangle', 0.15);   // E5
-      tone(783.99, 0.2, 0.16, 'triangle', 0.16);   // G5
-      tone(1046.5, 0.31, 0.38, 'triangle', 0.18);  // C6
+      tone(523.25, 0, 0.14, 'triangle', 0.15);
+      tone(659.25, 0.1, 0.14, 'triangle', 0.15);
+      tone(783.99, 0.2, 0.16, 'triangle', 0.16);
+      tone(1046.5, 0.31, 0.38, 'triangle', 0.18);
       break;
     case 'cheer':
       tone(659.25, 0, 0.1, 'sine', 0.12);

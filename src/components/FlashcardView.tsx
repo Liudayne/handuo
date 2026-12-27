@@ -258,15 +258,27 @@ export const FlashcardView: React.FC<Props> = ({
                   <div className="rounded-2xl bg-white/90 dark:bg-slate-800/80 border border-emerald-200 dark:border-slate-700 p-4">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold uppercase text-slate-400">Câu ví dụ</span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          speakChinese(currentCard.example.cn);
-                        }}
-                        className="p-1 rounded-lg hover:bg-emerald-100 dark:hover:bg-slate-700 text-emerald-600"
-                      >
-                        <Volume2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            speakChinese(currentCard.example.cn);
+                          }}
+                          className="p-1 rounded-lg hover:bg-emerald-100 dark:hover:bg-slate-700 text-emerald-600"
+                        >
+                          <Volume2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            speakChinese(currentCard.example.cn, { slow: true });
+                          }}
+                          className="px-1.5 py-0.5 rounded-lg hover:bg-emerald-100 dark:hover:bg-slate-700 text-xs"
+                          title="Nghe chậm"
+                        >
+                          🐢
+                        </button>
+                      </div>
                     </div>
                     <div className="font-hanzi text-lg font-bold mt-1">{currentCard.example.cn}</div>
                     <div className="text-xs text-slate-500 mt-0.5">{currentCard.example.pinyin}</div>

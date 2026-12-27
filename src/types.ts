@@ -95,6 +95,7 @@ export interface UserProfile {
   showPinyin: boolean;
   showHanViet: boolean;
   soundEnabled: boolean;
+  speechRate: number; // 0.55 (rất chậm), 0.72 (vừa học), 0.95 (tự nhiên)
 }
 
 export type AppTab = 'path' | 'flashcards' | 'writing' | 'tones' | 'dialogues' | 'duo';

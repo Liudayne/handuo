@@ -168,6 +168,19 @@ export default function App() {
             {/* Right Quick Toggles */}
             <div className="flex items-center gap-1.5">
               <button
+                onClick={() => {
+                  const rates = [0.55, 0.72, 0.95];
+                  const curIdx = rates.findIndex((r) => Math.abs(r - (profile.speechRate || 0.72)) < 0.05);
+                  const nextRate = rates[(curIdx + 1) % rates.length];
+                  updateSettings({ speechRate: nextRate });
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-xs font-extrabold text-slate-700 dark:text-slate-200 transition"
+                title="Đổi tốc độ giọng đọc tiếng Trung (Chậm 0.55x / Vừa học 0.72x / Bản xứ 0.95x)"
+              >
+                {(profile.speechRate || 0.72) <= 0.6 ? '🐢 0.55x' : (profile.speechRate || 0.72) <= 0.8 ? '🗣️ 0.72x' : '⚡ 0.95x'}
+              </button>
+
+              <button
                 onClick={() => updateSettings({ soundEnabled: !profile.soundEnabled })}
                 className="p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500"
                 title="Bật / tắt hiệu ứng âm thanh"
@@ -342,6 +355,30 @@ export default function App() {
                     className="w-4 h-4 accent-emerald-500"
                   />
                 </label>
+
+                <div className="pt-2">
+                  <div className="text-xs font-bold text-slate-500 mb-1.5">Tốc độ giọng đọc tiếng Trung mặc định</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { r: 0.55, label: '🐢 Rất chậm' },
+                      { r: 0.72, label: '🗣️ Vừa học' },
+                      { r: 0.95, label: '⚡ Bản xứ' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.r}
+                        type="button"
+                        onClick={() => updateSettings({ speechRate: opt.r })}
+                        className={`py-2 rounded-xl text-xs font-bold border-2 ${
+                          Math.abs((profile.speechRate || 0.72) - opt.r) < 0.05
+                            ? 'bg-emerald-500 text-white border-emerald-600'
+                            : 'bg-slate-50 dark:bg-slate-800 border-transparent'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 
