@@ -269,6 +269,7 @@ app.get('/api/squads/:code', (req, res) => {
 // ================= AI CHINESE TUTOR (GEMINI API — SERVER SIDE) =================
 
 const aiRateWindow = new Map(); // ip -> { count, resetAt }
+let cachedWorkingModel = 'gemini-3.8-flash';
 
 function checkAiRateLimit(ip) {
   const now = Date.now();
@@ -357,39 +358,71 @@ app.post('/api/ai-chat', async (req, res) => {
     }
   };
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-  let lastError = 'Không gọi được Gemini AI.';
+  // Prefer current Gemini 3.8 Flash; auto-discover latest flash model if ever rotated
+  let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+  if (cachedWorkingModel && !models.includes(cachedWorkingModel)) {
+    models = [cachedWorkingModel, ...models];
+  } else if (cachedWorkingModel) {
+    models = [cachedWorkingModel, ...models.filter((m) => m !== cachedWorkingModel)];
+  }
 
+  const tryCallModel = async (model) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      return { ok: false, error: data?.error?.message || `Gemini HTTP ${r.status}` };
+    }
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+    cachedWorkingModel = model;
+    return {
+      ok: true,
+      model,
+      reply: {
+        cn: String(parsed.cn || '你好！我们开始练习吧！'),
+        pinyin: String(parsed.pinyin || 'Nǐ hǎo! Wǒmen kāishǐ liànxí ba!'),
+        vi: String(parsed.vi || 'Xin chào! Chúng mình bắt đầu luyện tập nhé!'),
+        correction: String(parsed.correction || ''),
+        suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 3) : []
+      }
+    };
+  };
+
+  let lastError = 'Không gọi được Gemini AI.';
   for (const model of models) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const r = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await r.json();
-      if (!r.ok) {
-        lastError = data?.error?.message || `Gemini HTTP ${r.status}`;
-        continue;
-      }
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-      const parsed = JSON.parse(cleaned);
-      return res.json({
-        ok: true,
-        model,
-        reply: {
-          cn: String(parsed.cn || '你好！我们开始练习吧！'),
-          pinyin: String(parsed.pinyin || 'Nǐ hǎo! Wǒmen kāishǐ liànxí ba!'),
-          vi: String(parsed.vi || 'Xin chào! Chúng mình bắt đầu luyện tập nhé!'),
-          correction: String(parsed.correction || ''),
-          suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 3) : []
-        }
-      });
+      const result = await tryCallModel(model);
+      if (result.ok) return res.json(result);
+      lastError = result.error;
     } catch (err) {
       lastError = err?.message || String(err);
     }
+  }
+
+  // Dynamic fallback: query available models from Gemini API and pick newest Flash model
+  try {
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    const listData = await listRes.json();
+    const flashCandidates = (listData?.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) => /gemini.*flash/i.test(name) && !/lite|preview-tts|image|audio/i.test(name))
+      .reverse();
+
+    for (const candidate of flashCandidates.slice(0, 3)) {
+      if (models.includes(candidate)) continue;
+      const result = await tryCallModel(candidate);
+      if (result.ok) return res.json(result);
+      lastError = result.error;
+    }
+  } catch {
+    // ignore discovery error
   }
 
   return res.status(502).json({ error: `Lỗi kết nối AI: ${lastError}` });

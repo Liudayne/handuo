@@ -39,20 +39,52 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   };
 }
 
-export function speakChinese(text: string, options?: { slow?: boolean; rate?: number }) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
+export function speakChinese(
+  text: string,
+  options?: { slow?: boolean; rate?: number; onEnd?: () => void }
+) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
+    options?.onEnd?.();
+    return;
+  }
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     const voice = pickChineseVoice();
     if (voice) utter.voice = voice;
     utter.lang = 'zh-CN';
-    // Slow turtle mode = 0.45x (super clear syllable-by-syllable), default = user's preferred learner rate (0.72x)
-    utter.rate = options?.rate ?? (options?.slow ? 0.45 : globalSpeechRate);
+    const rate = options?.rate ?? (options?.slow ? 0.45 : globalSpeechRate);
+    utter.rate = rate;
     utter.pitch = 1.0;
+
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      options?.onEnd?.();
+    };
+
+    if (options?.onEnd) {
+      utter.onend = finish;
+      utter.onerror = finish;
+      // Safety timer in case mobile Safari skips onend
+      const estMs = Math.max(2200, Math.round((text.length * 320) / Math.max(0.4, rate)) + 1200);
+      window.setTimeout(finish, estMs);
+    }
+
     window.speechSynthesis.speak(utter);
   } catch {
-    // ignore speech synthesis restrictions
+    options?.onEnd?.();
+  }
+}
+
+export function stopSpeaking() {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
   }
 }
 
