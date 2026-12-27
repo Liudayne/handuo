@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
-  Bot,
   Compass,
   Ear,
   Flame,
@@ -24,7 +23,6 @@ import { FlashcardView } from './components/FlashcardView';
 import { StrokeWriterView } from './components/StrokeWriterView';
 import { ToneLabView } from './components/ToneLabView';
 import { DialogueView } from './components/DialogueView';
-import { AITutorView } from './components/AITutorView';
 import { FloatingTutorBubble } from './components/FloatingTutorBubble';
 import { DuoArenaView } from './components/DuoArenaView';
 
@@ -68,7 +66,6 @@ export default function App() {
     { id: 'writing', label: 'Tập viết nét', shortLabel: 'Viết', icon: <PenTool className="w-5 h-5" /> },
     { id: 'tones', label: 'Pinyin & Thanh', shortLabel: 'Thanh', icon: <Ear className="w-5 h-5" /> },
     { id: 'dialogues', label: 'Hội thoại', shortLabel: 'Mẫu', icon: <MessageCircle className="w-5 h-5" /> },
-    { id: 'ai', label: 'AI Nói Chuyện', shortLabel: 'AI', icon: <Bot className="w-5 h-5" /> },
     { id: 'duo', label: 'Học nhóm & PK', shortLabel: 'Nhóm', icon: <Swords className="w-5 h-5" /> }
   ];
 
@@ -248,10 +245,6 @@ export default function App() {
             <DialogueView soundEnabled={profile.soundEnabled} onEarnXP={earnXP} />
           )}
 
-          {activeTab === 'ai' && (
-            <AITutorView userName={profile.name} soundEnabled={profile.soundEnabled} onEarnXP={earnXP} />
-          )}
-
           {activeTab === 'duo' && (
             <DuoArenaView
               profile={profile}
@@ -282,13 +275,12 @@ export default function App() {
         })}
       </nav>
 
-      {/* Persistent Floating AI Companion Bubble (XieHanzi Mai style) on all non-AI tabs */}
-      {activeTab !== 'ai' && !activeLesson && (
+      {/* Persistent Floating AI Companion Button (no separate nav tab — XieHanzi Mai style) */}
+      {!activeLesson && (
         <FloatingTutorBubble
           userName={profile.name}
           soundEnabled={profile.soundEnabled}
           onEarnXP={earnXP}
-          onOpenFullTab={() => setActiveTab('ai')}
         />
       )}
 

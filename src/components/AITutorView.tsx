@@ -6,6 +6,7 @@ import {
   Lightbulb,
   Mic,
   MicOff,
+  Minimize2,
   PhoneCall,
   PhoneOff,
   RotateCcw,
@@ -24,6 +25,7 @@ interface Props {
   onEarnXP: (xp: number, text?: string) => void;
   compactDrawer?: boolean;
   onExpandFull?: () => void;
+  onCollapseDrawer?: () => void;
   onCloseDrawer?: () => void;
 }
 
@@ -274,6 +276,7 @@ export const AITutorView: React.FC<Props> = ({
   onEarnXP,
   compactDrawer = false,
   onExpandFull,
+  onCollapseDrawer,
   onCloseDrawer
 }) => {
   const [tabMode, setTabMode] = useState<'chat' | 'mission'>('chat');
@@ -646,7 +649,7 @@ export const AITutorView: React.FC<Props> = ({
   const isReady = serverConfigured === true || Boolean(userKey);
 
   return (
-    <div className={compactDrawer ? 'flex flex-col h-full' : 'max-w-5xl mx-auto pb-24 space-y-4'}>
+    <div className={compactDrawer ? 'flex flex-col h-full' : onCloseDrawer ? 'max-w-5xl mx-auto pb-4 space-y-4' : 'max-w-5xl mx-auto pb-24 space-y-4'}>
       {/* Header */}
       {!compactDrawer && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3.5">
@@ -692,6 +695,24 @@ export const AITutorView: React.FC<Props> = ({
                   className="btn-duo-amber px-3 py-2.5 text-xs flex items-center gap-1"
                 >
                   <KeyRound className="w-3.5 h-3.5" /> Key
+                </button>
+              )}
+              {onCollapseDrawer && (
+                <button
+                  onClick={onCollapseDrawer}
+                  className="btn-duo-secondary px-3 py-2.5 text-xs flex items-center gap-1"
+                  title="Thu về cửa sổ nhỏ góc màn hình"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" /> Thu nhỏ
+                </button>
+              )}
+              {onCloseDrawer && (
+                <button
+                  onClick={onCloseDrawer}
+                  className="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200"
+                  title="Đóng Tiểu Mạn"
+                >
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -913,9 +934,9 @@ export const AITutorView: React.FC<Props> = ({
                 ))}
               </div>
             ) : (
-              !compactDrawer && (
+              (!compactDrawer || activeMessages.length <= 1) && (
                 <div className="flex flex-wrap gap-1.5 mb-2">
-                  {FREE_QUICK_CHIPS.map((q) => (
+                  {(compactDrawer ? FREE_QUICK_CHIPS.slice(0, 2) : FREE_QUICK_CHIPS).map((q) => (
                     <button
                       key={q}
                       type="button"
