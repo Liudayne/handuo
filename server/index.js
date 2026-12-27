@@ -266,7 +266,7 @@ app.get('/api/squads/:code', (req, res) => {
   res.json({ ok: true, squad: serializeSquad(squad) });
 });
 
-// ================= AI CHINESE TUTOR (GEMINI API — SERVER SIDE) =================
+// ================= AI CHINESE TUTOR (GEMINI 3.8 FLASH — FAST STREAMING + VOICE) =================
 
 const aiRateWindow = new Map(); // ip -> { count, resetAt }
 let cachedWorkingModel = 'gemini-3.8-flash';
@@ -278,24 +278,66 @@ function checkAiRateLimit(ip) {
     aiRateWindow.set(ip, { count: 1, resetAt: now + 60_000 });
     return true;
   }
-  if (entry.count >= 30) return false;
+  if (entry.count >= 45) return false;
   entry.count += 1;
   return true;
 }
 
+function buildGenerationConfig(model, { jsonMode = false, maxOutputTokens = 450 } = {}) {
+  const cfg = { maxOutputTokens };
+  if (jsonMode) cfg.responseMimeType = 'application/json';
+  // Critical for speed: gemini-3.8-flash defaults to MEDIUM thinking (~6s delay); LOW cuts latency to <1s!
+  if (/gemini-3/i.test(model)) {
+    cfg.thinkingConfig = { thinkingLevel: 'LOW' };
+  } else if (/gemini-2\.5-flash/i.test(model)) {
+    cfg.thinkingConfig = { thinkingBudget: 0 };
+    cfg.temperature = 0.75;
+  } else {
+    cfg.temperature = 0.75;
+  }
+  return cfg;
+}
+
+async function discoverFlashModels(apiKey) {
+  try {
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    const listData = await listRes.json();
+    return (listData?.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) => /gemini.*flash/i.test(name) && !/preview-tts|image|audio/i.test(name))
+      .reverse();
+  } catch {
+    return [];
+  }
+}
+
 app.get('/api/ai-status', (req, res) => {
   res.json({
-    configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim())
+    configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
+    model: cachedWorkingModel
   });
 });
 
-app.post('/api/ai-chat', async (req, res) => {
+// 1) FAST STREAMING CHAT (XieHanzi / ChatGPT style — first token in <1s!)
+app.post('/api/ai-chat/stream', async (req, res) => {
   const ip = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() || req.socket.remoteAddress || 'local';
   if (!checkAiRateLimit(ip)) {
-    return res.status(429).json({ error: 'Bạn nhắn nhanh quá, đợi chút xíu rồi nói tiếp nhé!' });
+    return res.status(429).json({ error: 'Bạn nhắn nhanh quá, đợi chút xíu nhé!' });
   }
 
-  const { messages = [], level = 1, scenario = 'Trò chuyện tự do', userKey = '' } = req.body || {};
+  const {
+    messages = [],
+    level = 1,
+    mode = 'chat', // 'chat' | 'mission'
+    scenario = 'Trò chuyện tự do',
+    missionGoal = '',
+    correctionMode = 'moderate', // 'gentle' | 'moderate' | 'strict'
+    memory = '',
+    userName = 'bạn',
+    userKey = ''
+  } = req.body || {};
+
   const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
   if (!apiKey) {
     return res.status(400).json({
@@ -304,70 +346,194 @@ app.post('/api/ai-chat', async (req, res) => {
     });
   }
 
-  const hskDesc =
-    Number(level) <= 1
-      ? 'HSK 1 (rất cơ bản: câu siêu ngắn 4–10 chữ Hán, từ vựng dễ nhất)'
-      : Number(level) === 2
-      ? 'HSK 2 (cơ bản: câu ngắn 6–14 chữ, sinh hoạt hàng ngày)'
-      : Number(level) === 3
-      ? 'HSK 3 (sơ trung cấp: câu tự nhiên 10–18 chữ)'
-      : Number(level) === 4
-      ? 'HSK 4 (trung cấp: hội thoại tự nhiên, biểu đạt cảm xúc rõ ràng)'
-      : `HSK ${level} (nâng cao: ngôn ngữ phong phú, có thể lồng thành ngữ tự nhiên)`;
+  const correctionRule =
+    correctionMode === 'gentle'
+      ? 'Sửa lỗi thật nhẹ nhàng, ưu tiên khích lệ, chỉ nhắc lỗi quan trọng nhất.'
+      : correctionMode === 'strict'
+      ? 'Sửa lỗi kỹ và chi tiết về ngữ pháp, thứ tự từ và cách dùng tự nhiên như người bản xứ.'
+      : 'Sửa lỗi vừa phải: nếu sai thì nhắc ngắn gọn câu đúng, nếu đúng thì khen 1 câu ngắn.';
 
-  const systemInstruction = `Bạn là Tiểu Mạn (小曼), gia sư tiếng Trung thân thiện, vui tính chuyên dạy người Việt Nam nói chuyện tiếng Trung tự nhiên.
-- Trình độ người học hiện tại: ${hskDesc}.
-- Chủ đề đóng vai hiện tại: "${scenario}".
-- Quy tắc:
-  1. Trả lời bằng tiếng Trung giản thể (cn) phù hợp đúng cấp độ HSK, thân thiện và luôn kết thúc bằng một câu hỏi ngắn để kéo dài hội thoại.
-  2. Nếu người học nhắn bằng tiếng Việt (ví dụ hỏi "câu này nói sao?"), hãy giải thích/hướng dẫn ngắn gọn trong mục "correction" và tiếp tục hội thoại bằng tiếng Trung dễ hiểu.
-  3. Nếu người học nhắn bằng tiếng Trung hoặc Pinyin mà có lỗi ngữ pháp/từ vựng/thanh điệu, hãy sửa nhẹ nhàng bằng tiếng Việt trong "correction". Nếu câu của họ đã đúng tự nhiên, khen ngắn 1 câu (hoặc để chuỗi rỗng nếu mới chào mở đầu).
-  4. Luôn gợi ý 2 đến 3 câu trả lời tiếp theo (suggestions) phù hợp trình độ để người học tập đọc theo hoặc bấm gửi.
-  5. BẮT BUỘC chỉ trả về đúng JSON hợp lệ theo cấu trúc sau (không bọc markdown, không giải thích ngoài JSON):
-{
-  "cn": "Câu trả lời tiếng Trung giản thể",
-  "pinyin": "Pinyin có dấu thanh điệu chuẩn",
-  "vi": "Dịch nghĩa tiếng Việt tự nhiên",
-  "correction": "Nhận xét / sửa lỗi bằng tiếng Việt (hoặc chuỗi rỗng)",
-  "suggestions": [
-    { "cn": "Câu gợi ý 1", "pinyin": "Pinyin 1", "vi": "Nghĩa Việt 1" },
-    { "cn": "Câu gợi ý 2", "pinyin": "Pinyin 2", "vi": "Nghĩa Việt 2" }
-  ]
-}`;
+  const modePrompt =
+    mode === 'mission'
+      ? `ĐANG CHƠI NHẬP VAI NHIỆM VỤ:
+- Tình huống: "${scenario}".
+- Nhiệm vụ hiện tại của người học: "${missionGoal}".
+- Hãy nhận xét ngắn gọn câu người học vừa nói (bằng tiếng Việt thân thiện, có thể nói lẫn Việt-Trung), sau đó đóng vai tiếp câu thoại bằng tiếng Trung (kèm Pinyin trong ngoặc nếu là HSK 1-2) để dẫn dắt họ!
+- Nếu người học đã hoàn thành đúng ý nhiệm vụ "${missionGoal}", nhớ chèn đúng thẻ [MISSION_DONE] ở cuối cùng câu trả lời (không giải thích thẻ này).`
+      : `CHẾ ĐỘ TRÒ CHUYỆN & GIA SƯ TỰ DO (giống trợ lý Mai của XieHanzi):
+- Nói chuyện tự nhiên, thân thiện bằng tiếng Việt kết hợp câu tiếng Trung thực tế phù hợp trình độ HSK ${level}.
+- Khi đưa câu hoặc từ tiếng Trung, luôn ghi kèm Pinyin có dấu và nghĩa tiếng Việt rõ ràng (KHÔNG cần ghi âm Hán-Việt).
+- Luôn ngắn gọn (2–4 câu súc tích), sinh động, phản hồi nhanh, không viết dài dòng như sách giáo khoa.`;
+
+  const systemInstruction = `Bạn là Tiểu Mạn (小曼), bạn đồng hành AI học tiếng Trung cực thân thiện và nhanh nhạy dành cho ${userName} (trình độ HSK ${level}).
+- Phong cách sửa lỗi: ${correctionRule}
+- Ghi nhớ về người học: ${memory ? String(memory).slice(0, 300) : 'Chưa có ghi chú riêng.'}
+- ${modePrompt}`;
 
   const recent = Array.isArray(messages) ? messages.slice(-12) : [];
   const contents = recent.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: String(m.text || '').slice(0, 600) }]
   }));
-
   if (contents.length === 0) {
-    contents.push({
-      role: 'user',
-      parts: [{ text: `Hãy chào mở đầu hội thoại bằng tiếng Trung cho chủ đề "${scenario}" ở trình độ HSK ${level}.` }]
+    contents.push({ role: 'user', parts: [{ text: 'Chào Tiểu Mạn!' }] });
+  }
+
+  let candidateModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+  if (cachedWorkingModel) {
+    candidateModels = [cachedWorkingModel, ...candidateModels.filter((m) => m !== cachedWorkingModel)];
+  }
+
+  let upstreamRes = null;
+  let lastErr = 'Không kết nối được Gemini AI.';
+
+  const openStream = async (model) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+    const payload = {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      generationConfig: buildGenerationConfig(model, { jsonMode: false, maxOutputTokens: 420 })
+    };
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!r.ok) {
+      const errBody = await r.text().catch(() => '');
+      let msg = `Gemini HTTP ${r.status}`;
+      try {
+        msg = JSON.parse(errBody)?.error?.message || msg;
+      } catch {
+        // ignore
+      }
+      return { ok: false, error: msg };
+    }
+    cachedWorkingModel = model;
+    return { ok: true, response: r };
+  };
+
+  for (const model of candidateModels) {
+    const attempt = await openStream(model);
+    if (attempt.ok) {
+      upstreamRes = attempt.response;
+      break;
+    }
+    lastErr = attempt.error;
+  }
+
+  if (!upstreamRes) {
+    const discovered = await discoverFlashModels(apiKey);
+    for (const model of discovered.slice(0, 2)) {
+      if (candidateModels.includes(model)) continue;
+      const attempt = await openStream(model);
+      if (attempt.ok) {
+        upstreamRes = attempt.response;
+        break;
+      }
+      lastErr = attempt.error;
+    }
+  }
+
+  if (!upstreamRes || !upstreamRes.body) {
+    return res.status(502).json({ error: `Lỗi kết nối AI: ${lastErr}` });
+  }
+
+  // Pipe Gemini SSE deltas cleanly to browser as ultra-low-latency SSE!
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const reader = upstreamRes.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const jsonPart = line.slice(5).trim();
+        if (!jsonPart || jsonPart === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(jsonPart);
+          const parts = parsed?.candidates?.[0]?.content?.parts || [];
+          for (const p of parts) {
+            if (p.text && !p.thought) {
+              res.write(`data: ${JSON.stringify({ delta: p.text })}\n\n`);
+            }
+          }
+        } catch {
+          // ignore partial JSON frames
+        }
+      }
+    }
+    res.write(`data: ${JSON.stringify({ done: true, model: cachedWorkingModel })}\n\n`);
+    res.end();
+  } catch (err) {
+    res.write(`data: ${JSON.stringify({ error: err?.message || 'Stream interrupted' })}\n\n`);
+    res.end();
+  }
+});
+
+// 2) FAST STRUCTURED JSON ENDPOINT (used by Hands-Free Voice Call mode!)
+app.post('/api/ai-chat', async (req, res) => {
+  const ip = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() || req.socket.remoteAddress || 'local';
+  if (!checkAiRateLimit(ip)) {
+    return res.status(429).json({ error: 'Bạn nhắn nhanh quá, đợi chút xíu rồi nói tiếp nhé!' });
+  }
+
+  const {
+    messages = [],
+    level = 1,
+    scenario = 'Trò chuyện tự do',
+    correctionMode = 'moderate',
+    memory = '',
+    userKey = ''
+  } = req.body || {};
+  const apiKey = (process.env.GEMINI_API_KEY || userKey || '').trim();
+  if (!apiKey) {
+    return res.status(400).json({
+      code: 'NO_API_KEY',
+      error: 'Chưa cấu hình GEMINI_API_KEY trên Render (hoặc nhập key cá nhân).'
     });
   }
 
-  const payload = {
-    system_instruction: { parts: [{ text: systemInstruction }] },
-    contents,
-    generationConfig: {
-      temperature: 0.75,
-      maxOutputTokens: 700,
-      responseMimeType: 'application/json'
-    }
-  };
+  const systemInstruction = `Bạn là Tiểu Mạn (小曼), gia sư tiếng Trung đang gọi điện thoại nói chuyện trực tiếp với người Việt (trình độ HSK ${level}, chủ đề: "${scenario}", sửa lỗi: ${correctionMode}).
+Ghi nhớ người học: ${memory || 'Chưa có'}.
+Trả lời CỰC NGẮN GỌN tự nhiên (1–2 câu tiếng Trung phù hợp HSK ${level}, kết thúc bằng câu hỏi ngắn). KHÔNG ghi Hán-Việt.
+Chỉ trả về JSON hợp lệ:
+{"cn":"Câu tiếng Trung ngắn","pinyin":"Pinyin có dấu","vi":"Nghĩa tiếng Việt","correction":"Sửa lỗi ngắn bằng tiếng Việt hoặc để trống","suggestions":[{"cn":"Gợi ý 1","pinyin":"Pinyin 1","vi":"Nghĩa 1"},{"cn":"Gợi ý 2","pinyin":"Pinyin 2","vi":"Nghĩa 2"}]}`;
 
-  // Prefer current Gemini 3.8 Flash; auto-discover latest flash model if ever rotated
+  const recent = Array.isArray(messages) ? messages.slice(-10) : [];
+  const contents = recent.map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: String(m.text || '').slice(0, 500) }]
+  }));
+  if (contents.length === 0) {
+    contents.push({ role: 'user', parts: [{ text: `Chào mở đầu ngắn gọn cho chủ đề "${scenario}" ở HSK ${level}.` }] });
+  }
+
   let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-  if (cachedWorkingModel && !models.includes(cachedWorkingModel)) {
-    models = [cachedWorkingModel, ...models];
-  } else if (cachedWorkingModel) {
+  if (cachedWorkingModel) {
     models = [cachedWorkingModel, ...models.filter((m) => m !== cachedWorkingModel)];
   }
 
   const tryCallModel = async (model) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const payload = {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      generationConfig: buildGenerationConfig(model, { jsonMode: true, maxOutputTokens: 360 })
+    };
     const r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -377,7 +543,8 @@ app.post('/api/ai-chat', async (req, res) => {
     if (!r.ok) {
       return { ok: false, error: data?.error?.message || `Gemini HTTP ${r.status}` };
     }
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const rawText = parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
     const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
     const parsed = JSON.parse(cleaned);
     cachedWorkingModel = model;
@@ -385,11 +552,11 @@ app.post('/api/ai-chat', async (req, res) => {
       ok: true,
       model,
       reply: {
-        cn: String(parsed.cn || '你好！我们开始练习吧！'),
-        pinyin: String(parsed.pinyin || 'Nǐ hǎo! Wǒmen kāishǐ liànxí ba!'),
-        vi: String(parsed.vi || 'Xin chào! Chúng mình bắt đầu luyện tập nhé!'),
+        cn: String(parsed.cn || '你好！我们聊天吧！'),
+        pinyin: String(parsed.pinyin || 'Nǐ hǎo! Wǒmen liáotiān ba!'),
+        vi: String(parsed.vi || 'Xin chào! Mình nói chuyện nhé!'),
         correction: String(parsed.correction || ''),
-        suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 3) : []
+        suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 2) : []
       }
     };
   };
@@ -405,24 +572,16 @@ app.post('/api/ai-chat', async (req, res) => {
     }
   }
 
-  // Dynamic fallback: query available models from Gemini API and pick newest Flash model
-  try {
-    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
-    const listData = await listRes.json();
-    const flashCandidates = (listData?.models || [])
-      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-      .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .filter((name) => /gemini.*flash/i.test(name) && !/lite|preview-tts|image|audio/i.test(name))
-      .reverse();
-
-    for (const candidate of flashCandidates.slice(0, 3)) {
-      if (models.includes(candidate)) continue;
+  const discovered = await discoverFlashModels(apiKey);
+  for (const candidate of discovered.slice(0, 2)) {
+    if (models.includes(candidate)) continue;
+    try {
       const result = await tryCallModel(candidate);
       if (result.ok) return res.json(result);
       lastError = result.error;
+    } catch (err) {
+      lastError = err?.message || String(err);
     }
-  } catch {
-    // ignore discovery error
   }
 
   return res.status(502).json({ error: `Lỗi kết nối AI: ${lastError}` });

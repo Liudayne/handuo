@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Bot,
-  Eye,
-  EyeOff,
+  Brain,
+  CheckCircle2,
   KeyRound,
+  Lightbulb,
   Mic,
   MicOff,
   PhoneCall,
@@ -11,115 +11,239 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  Target,
   Volume2,
-  VolumeX
+  X
 } from 'lucide-react';
 import { HSKLevel } from '../types';
 import { playSFX, speakChinese, stopSpeaking } from '../utils/audio';
 
 interface Props {
+  userName: string;
   soundEnabled: boolean;
   onEarnXP: (xp: number, text?: string) => void;
+  compactDrawer?: boolean;
+  onExpandFull?: () => void;
+  onCloseDrawer?: () => void;
 }
 
-interface AISuggestion {
-  cn: string;
-  pinyin: string;
-  vi: string;
-}
-
-interface ChatMessage {
+interface ChatMsg {
   id: string;
   role: 'user' | 'assistant';
   text: string;
-  cn?: string;
-  pinyin?: string;
-  vi?: string;
-  correction?: string;
-  suggestions?: AISuggestion[];
+  streaming?: boolean;
+  cnExtract?: string;
 }
 
-interface ScenarioOption {
+interface RubyChip {
+  pinyin: string;
+  hanzi: string;
+}
+
+interface MissionStep {
+  title: string;
+  hint: string;
+  chips: RubyChip[];
+}
+
+interface RoleplayScenario {
   id: string;
   emoji: string;
-  label: string;
-  greeting: { cn: string; pinyin: string; vi: string; suggestions: AISuggestion[] };
+  title: string;
+  level: HSKLevel;
+  opening: string;
+  missions: MissionStep[];
 }
 
-const AI_SCENARIOS: ScenarioOption[] = [
+const ROLEPLAY_SCENARIOS: RoleplayScenario[] = [
   {
-    id: 'free',
-    emoji: '☕',
-    label: 'Trò chuyện bạn bè',
-    greeting: {
-      cn: '你好！我是小曼，很高兴和你聊天！你今天过得怎么样？',
-      pinyin: 'Nǐ hǎo! Wǒ shì Xiǎomàn, hěn gāoxìng hé nǐ liáotiān! Nǐ jīntiān guò de zěnmeyàng?',
-      vi: 'Xin chào! Mình là Tiểu Mạn, rất vui được nói chuyện với bạn! Hôm nay của bạn thế nào?',
-      suggestions: [
-        { cn: '你好小曼！我今天很开心。', pinyin: 'Nǐ hǎo Xiǎomàn! Wǒ jīntiān hěn kāixīn.', vi: 'Chào Tiểu Mạn! Hôm nay mình rất vui.' },
-        { cn: '我刚开始学中文，请多指教！', pinyin: 'Wǒ gāng kāishǐ xué Zhōngwén, qǐng duō zhǐjiào!', vi: 'Mình mới bắt đầu học tiếng Trung, nhờ bạn chỉ giáo!' }
-      ]
-    }
+    id: 'rp-classmate',
+    emoji: '👋',
+    title: 'Xin chào, cảm ơn, tạm biệt',
+    level: 1,
+    opening: 'Chào bạn! Mình đóng vai bạn cùng lớp nhé. Mình lỡ va vào bạn ở cửa lớp: **对不起！对不起！** (Duìbuqǐ! — Xin lỗi!)',
+    missions: [
+      {
+        title: 'Đáp lại lời xin lỗi',
+        hint: '没关系 (méi guānxi) · Không sao đâu',
+        chips: [
+          { pinyin: 'méi guānxi', hanzi: '没关系' },
+          { pinyin: 'méi wèntí', hanzi: '没问题' },
+          { pinyin: 'bú kèqi', hanzi: '不客气' },
+          { pinyin: 'nǐ hǎo', hanzi: '你好' }
+        ]
+      },
+      {
+        title: 'Cảm ơn khi được nhường đường',
+        hint: '谢谢你 (xièxie nǐ) · Cảm ơn bạn',
+        chips: [
+          { pinyin: 'xièxie', hanzi: '谢谢' },
+          { pinyin: 'nǐ', hanzi: '你' },
+          { pinyin: 'hěn hǎo', hanzi: '很好' },
+          { pinyin: 'qǐng', hanzi: '请' }
+        ]
+      },
+      {
+        title: 'Hỏi tên bạn cùng lớp',
+        hint: '你叫什么名字？(Nǐ jiào shénme míngzi?) · Bạn tên gì?',
+        chips: [
+          { pinyin: 'nǐ jiào', hanzi: '你叫' },
+          { pinyin: 'shénme', hanzi: '什么' },
+          { pinyin: 'míngzi', hanzi: '名字' },
+          { pinyin: 'péngyou', hanzi: '朋友' }
+        ]
+      },
+      {
+        title: 'Chào tạm biệt hẹn mai gặp',
+        hint: '明天见，再见！(Míngtiān jiàn, zàijiàn!)',
+        chips: [
+          { pinyin: 'míngtiān jiàn', hanzi: '明天见' },
+          { pinyin: 'zàijiàn', hanzi: '再见' },
+          { pinyin: 'gāoxìng', hanzi: '高兴' },
+          { pinyin: 'yìqǐ', hanzi: '一起' }
+        ]
+      }
+    ]
   },
   {
-    id: 'milktea',
+    id: 'rp-milktea',
     emoji: '🧋',
-    label: 'Order trà sữa',
-    greeting: {
-      cn: '欢迎光临！请问今天想喝点什么奶茶呀？',
-      pinyin: 'Huānyíng guānglín! Qǐngwèn jīntiān xiǎng hē diǎn shénme nǎichá ya?',
-      vi: 'Chào mừng quý khách! Hôm nay bạn muốn uống trà sữa gì ạ?',
-      suggestions: [
-        { cn: '我要一杯珍珠奶茶，少冰半糖。', pinyin: 'Wǒ yào yì bēi zhēnzhū nǎichá, shǎo bīng bàn táng.', vi: 'Cho mình một ly trà sữa trân châu, ít đá nửa đường.' },
-        { cn: '请问你们有什么推荐的？', pinyin: 'Qǐngwèn nǐmen yǒu shénme tuījiàn de?', vi: 'Xin hỏi quán bạn có món nào gợi ý không?' }
-      ]
-    }
+    title: 'Gọi trà sữa ở quán',
+    level: 1,
+    opening: 'Mình đóng vai nhân viên quán trà sữa nha! **欢迎光临！请问想喝点什么？** (Huānyíng guānglín! — Chào mừng quý khách, bạn muốn uống gì?)',
+    missions: [
+      {
+        title: 'Gọi 1 ly trà sữa',
+        hint: '我要一杯奶茶 (Wǒ yào yì bēi nǎichá) · Cho mình 1 ly trà sữa',
+        chips: [
+          { pinyin: 'wǒ yào', hanzi: '我要' },
+          { pinyin: 'yì bēi', hanzi: '一杯' },
+          { pinyin: 'nǎichá', hanzi: '奶茶' },
+          { pinyin: 'kāfēi', hanzi: '咖啡' }
+        ]
+      },
+      {
+        title: 'Chọn ít đá nửa đường',
+        hint: '少冰，半糖 (shǎo bīng, bàn táng) · Ít đá, nửa đường',
+        chips: [
+          { pinyin: 'shǎo bīng', hanzi: '少冰' },
+          { pinyin: 'bàn táng', hanzi: '半糖' },
+          { pinyin: 'bú yào bīng', hanzi: '不要冰' },
+          { pinyin: 'rè de', hanzi: '热的' }
+        ]
+      },
+      {
+        title: 'Hỏi giá bao nhiêu tiền',
+        hint: '一共多少钱？(Yígòng duōshao qián?) · Tổng bao nhiêu tiền?',
+        chips: [
+          { pinyin: 'duōshao', hanzi: '多少' },
+          { pinyin: 'qián', hanzi: '钱' },
+          { pinyin: 'yígòng', hanzi: '一共' },
+          { pinyin: 'kěyǐ ma', hanzi: '可以吗' }
+        ]
+      },
+      {
+        title: 'Thanh toán & cảm ơn',
+        hint: '我扫码支付，谢谢！(Wǒ sǎomǎ zhīfù, xièxie!)',
+        chips: [
+          { pinyin: 'sǎomǎ', hanzi: '扫码' },
+          { pinyin: 'xièxie', hanzi: '谢谢' },
+          { pinyin: 'hǎo hē', hanzi: '好喝' },
+          { pinyin: 'zàijiàn', hanzi: '再见' }
+        ]
+      }
+    ]
   },
   {
-    id: 'travel',
-    emoji: '✈️',
-    label: 'Du lịch & Hỏi đường',
-    greeting: {
-      cn: '你好！欢迎来到上海，请问你想去哪里玩？',
-      pinyin: 'Nǐ hǎo! Huānyíng láidào Shànghǎi, qǐngwèn nǐ xiǎng qù nǎlǐ wán?',
-      vi: 'Xin chào! Chào mừng đến Thượng Hải, bạn muốn đi đâu chơi ạ?',
-      suggestions: [
-        { cn: '请问最近的地铁站在哪儿？', pinyin: 'Qǐngwèn zuìjìn de dìtiězhàn zài nǎr?', vi: 'Xin hỏi ga tàu điện ngầm gần nhất ở đâu?' },
-        { cn: '我想去外滩看夜景。', pinyin: 'Wǒ xiǎng qù Wàitān kàn yèjǐng.', vi: 'Tôi muốn đi Bến Thượng Hải ngắm cảnh đêm.' }
-      ]
-    }
-  },
-  {
-    id: 'market',
+    id: 'rp-market',
     emoji: '🏮',
-    label: 'Mặc cả chợ đêm',
-    greeting: {
-      cn: '来来来，随便看看！这件衣服很适合你，只要两百块！',
-      pinyin: 'Lái lái lái, suíbiàn kànkan! Zhè jiàn yīfu hěn shìhé nǐ, zhǐyào liǎngbǎi kuài!',
-      vi: 'Vào xem tự nhiên đi! Chiếc áo này hợp với bạn lắm, chỉ 200 tệ thôi!',
-      suggestions: [
-        { cn: '太贵了，能便宜一点儿吗？', pinyin: 'Tài guì le, néng piányi yìdiǎnr ma?', vi: 'Đắt quá, bớt rẻ hơn chút được không?' },
-        { cn: '一百块可以吗？', pinyin: 'Yìbǎi kuài kěyǐ ma?', vi: '100 tệ được không ạ?' }
-      ]
-    }
+    title: 'Mặc cả ở chợ đêm',
+    level: 2,
+    opening: 'Mình đóng vai chủ sạp chợ đêm nhé! **这件衣服很漂亮，两百块！** (Zhè jiàn yīfu hěn piàoliang, liǎngbǎi kuài! — Áo này đẹp lắm, 200 tệ!)',
+    missions: [
+      {
+        title: 'Chê đắt & xin giảm giá',
+        hint: '太贵了，能便宜一点儿吗？(Tài guì le, néng piányi yìdiǎnr ma?)',
+        chips: [
+          { pinyin: 'tài guì le', hanzi: '太贵了' },
+          { pinyin: 'piányi', hanzi: '便宜' },
+          { pinyin: 'yìdiǎnr', hanzi: '一点儿' },
+          { pinyin: 'néng ma', hanzi: '能吗' }
+        ]
+      },
+      {
+        title: 'Trả giá 120 tệ',
+        hint: '一百二十块可以吗？(Yìbǎi èrshí kuài kěyǐ ma?)',
+        chips: [
+          { pinyin: 'yìbǎi èr', hanzi: '一百二' },
+          { pinyin: 'kuài', hanzi: '块' },
+          { pinyin: 'kěyǐ ma', hanzi: '可以吗' },
+          { pinyin: 'mǎi', hanzi: '买' }
+        ]
+      },
+      {
+        title: 'Chốt mua & cảm ơn chủ quán',
+        hint: '好，我买了，谢谢老板！(Hǎo, wǒ mǎi le, xièxie lǎobǎn!)',
+        chips: [
+          { pinyin: 'wǒ mǎi le', hanzi: '我买了' },
+          { pinyin: 'lǎobǎn', hanzi: '老板' },
+          { pinyin: 'xièxie', hanzi: '谢谢' },
+          { pinyin: 'piàoliang', hanzi: '漂亮' }
+        ]
+      }
+    ]
   },
   {
-    id: 'work',
-    emoji: '💼',
-    label: 'Công việc & Phỏng vấn',
-    greeting: {
-      cn: '你好，请先用中文简单介绍一下你自己吧！',
-      pinyin: 'Nǐ hǎo, qǐng xiān yòng Zhōngwén jiǎndān jièshào yíxià nǐ zìjǐ ba!',
-      vi: 'Xin chào, mời bạn giới thiệu ngắn gọn về bản thân bằng tiếng Trung trước nhé!',
-      suggestions: [
-        { cn: '你好，我来自越南，目前正在努力学习中文。', pinyin: 'Nǐ hǎo, wǒ láizì Yuènán, mùqián zhèngzài nǔlì xuéxí Zhōngwén.', vi: 'Xin chào, tôi đến từ Việt Nam, hiện đang nỗ lực học tiếng Trung.' },
-        { cn: '我喜欢团队合作，也很愿意学习新技能。', pinyin: 'Wǒ xǐhuan tuánduì hézuò, yě hěn yuànyì xuéxí xīn jìnéng.', vi: 'Tôi thích làm việc nhóm và rất sẵn lòng học kỹ năng mới.' }
-      ]
-    }
+    id: 'rp-subway',
+    emoji: '🚇',
+    title: 'Hỏi đường đi tàu điện',
+    level: 3,
+    opening: 'Bạn đang đi du lịch Bắc Kinh và muốn tìm ga tàu điện! Bắt chuyện hỏi đường mình nhé — cứ bắt đầu bằng **打扰一下** (Dǎrǎo yíxià — Làm phiền chút)!',
+    missions: [
+      {
+        title: 'Hỏi ga tàu điện ngầm ở đâu',
+        hint: '打扰一下，请问最近的地铁站在哪儿？',
+        chips: [
+          { pinyin: 'dǎrǎo yíxià', hanzi: '打扰一下' },
+          { pinyin: 'qǐngwèn', hanzi: '请问' },
+          { pinyin: 'dìtiězhàn', hanzi: '地铁站' },
+          { pinyin: 'zài nǎr', hanzi: '在哪儿' }
+        ]
+      },
+      {
+        title: 'Hỏi đi bộ mất bao lâu',
+        hint: '走路要多长时间？(Zǒulù yào duō cháng shíjiān?)',
+        chips: [
+          { pinyin: 'zǒulù', hanzi: '走路' },
+          { pinyin: 'duō cháng', hanzi: '多长' },
+          { pinyin: 'shíjiān', hanzi: '时间' },
+          { pinyin: 'fāngbiàn', hanzi: '方便' }
+        ]
+      },
+      {
+        title: 'Cảm ơn sự nhiệt tình',
+        hint: '太清楚了，谢谢你这么热情！',
+        chips: [
+          { pinyin: 'qīngchu', hanzi: '清楚' },
+          { pinyin: 'rèqíng', hanzi: '热情' },
+          { pinyin: 'xièxie nǐ', hanzi: '谢谢你' },
+          { pinyin: 'bāngzhù', hanzi: '帮助' }
+        ]
+      }
+    ]
   }
 ];
 
+const FREE_QUICK_CHIPS = [
+  'Hôm nay mình nên học gì?',
+  'Dạy mình 3 câu chào hỏi tự nhiên nhất',
+  'Phân biệt 不 và 没 giúp mình với',
+  'Dạy mình cách order trà sữa bằng tiếng Trung'
+];
+
 const LOCAL_KEY_STORAGE = 'handuo_user_gemini_key';
+const MEMORY_STORAGE = 'handuo_ai_memory_v1';
+const CORRECTION_STORAGE = 'handuo_ai_correction_v1';
 
 interface SpeechRecEvent {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -137,37 +261,75 @@ interface SpeechRecInstance {
 
 type CallPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | 'paused';
 
-export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
-  const [scenario, setScenario] = useState<ScenarioOption>(AI_SCENARIOS[0]);
+/** Extract pure Chinese phrases from a bilingual reply so zh-CN TTS reads cleanly without mangling Vietnamese words */
+function extractChineseForTTS(text: string): string {
+  const matches = text.match(/[\u4e00-\u9fff0-9，。！？、]+/g);
+  if (!matches) return '';
+  return matches.filter((m) => /[\u4e00-\u9fff]/.test(m)).join('，');
+}
+
+export const AITutorView: React.FC<Props> = ({
+  userName,
+  soundEnabled,
+  onEarnXP,
+  compactDrawer = false,
+  onExpandFull,
+  onCloseDrawer
+}) => {
+  const [tabMode, setTabMode] = useState<'chat' | 'mission'>('chat');
   const [level, setLevel] = useState<HSKLevel>(1);
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [makeGreeting(AI_SCENARIOS[0])]);
-  const messagesRef = useRef<ChatMessage[]>(messages);
-  messagesRef.current = messages;
 
+  // Free chat history
+  const [freeMessages, setFreeMessages] = useState<ChatMsg[]>([
+    {
+      id: 'welcome-free',
+      role: 'assistant',
+      text: `Chào ${userName}! Mình là **Tiểu Mạn (小曼)** — bạn đồng hành học tiếng Trung của bạn. Bạn có thể hỏi bất cứ gì bằng tiếng Việt, nhắn lẫn Việt–Trung, hoặc bấm nút **📞 Nói bằng giọng** để nói chuyện trực tiếp với mình nhé! 你好！(Nǐ hǎo!)`
+    }
+  ]);
+
+  // Mission Roleplay state (XieHanzi style!)
+  const [activeScenario, setActiveScenario] = useState<RoleplayScenario>(ROLEPLAY_SCENARIOS[0]);
+  const [missionIdx, setMissionIdx] = useState(0);
+  const [showHint, setShowHint] = useState(false);
+  const [missionMessages, setMissionMessages] = useState<ChatMsg[]>([
+    { id: 'm-init', role: 'assistant', text: ROLEPLAY_SCENARIOS[0].opening }
+  ]);
+
+  // Memory & Correction strictness (XieHanzi "Mai nhớ gì"!)
+  const [correctionMode, setCorrectionMode] = useState<'gentle' | 'moderate' | 'strict'>(
+    () => (localStorage.getItem(CORRECTION_STORAGE) as 'gentle' | 'moderate' | 'strict') || 'moderate'
+  );
+  const [memoryText, setMemoryText] = useState<string>(() => localStorage.getItem(MEMORY_STORAGE) || '');
+  const [showMemoryModal, setShowMemoryModal] = useState(false);
+
+  // Input & streaming status
   const [input, setInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [showPinyin, setShowPinyin] = useState(true);
-  const [showVi, setShowVi] = useState(true);
-  const [autoSpeak, setAutoSpeak] = useState(true);
-
-  // Voice mic recognition
+  // Voice mic
   const [isListening, setIsListening] = useState(false);
   const [micLang, setMicLang] = useState<'zh-CN' | 'vi-VN'>('zh-CN');
   const micLangRef = useRef<'zh-CN' | 'vi-VN'>('zh-CN');
   micLangRef.current = micLang;
-  const [micSupported, setMicSupported] = useState(true);
   const recRef = useRef<SpeechRecInstance | null>(null);
 
-  // Hands-Free Full-Screen Voice Call Mode (like ChatGPT Voice / Gemini Live!)
+  // Full-screen Hands-Free Voice Call state
   const [liveCallOpen, setLiveCallOpen] = useState(false);
   const liveCallOpenRef = useRef(false);
   liveCallOpenRef.current = liveCallOpen;
   const [callPhase, setCallPhase] = useState<CallPhase>('idle');
-  const [liveHeardText, setLiveHeardText] = useState('');
+  const [liveHeard, setLiveHeard] = useState('');
+  const [liveReply, setLiveReply] = useState<{ cn: string; pinyin: string; vi: string; correction?: string }>({
+    cn: '你好！我是小曼，今天想聊什么？',
+    pinyin: 'Nǐ hǎo! Wǒ shì Xiǎomàn, jīntiān xiǎng liáo shénme?',
+    vi: 'Xin chào! Mình là Tiểu Mạn, hôm nay bạn muốn nói chuyện gì nào?'
+  });
+  const callHistoryRef = useRef<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
 
-  // Server Gemini key status + optional personal key
+  // Server AI status & optional personal key
   const [serverConfigured, setServerConfigured] = useState<boolean | null>(null);
   const [userKey, setUserKey] = useState<string>(() => localStorage.getItem(LOCAL_KEY_STORAGE) || '');
   const [showKeyBox, setShowKeyBox] = useState(false);
@@ -175,10 +337,12 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
-    setMicSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
+  const activeMessages = tabMode === 'chat' ? freeMessages : missionMessages;
+  const setActiveMessages = tabMode === 'chat' ? setFreeMessages : setMissionMessages;
+  const currentMission = activeScenario.missions[missionIdx];
+  const allMissionsDone = missionIdx >= activeScenario.missions.length;
 
+  useEffect(() => {
     fetch('/api/ai-status')
       .then((r) => r.json())
       .then((d) => setServerConfigured(Boolean(d.configured)))
@@ -192,42 +356,147 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isSending]);
+  }, [freeMessages, missionMessages, isStreaming]);
 
-  function makeGreeting(sc: ScenarioOption): ChatMessage {
-    return {
-      id: `greet-${sc.id}-${Date.now()}`,
-      role: 'assistant',
-      text: sc.greeting.cn,
-      cn: sc.greeting.cn,
-      pinyin: sc.greeting.pinyin,
-      vi: sc.greeting.vi,
-      suggestions: sc.greeting.suggestions
-    };
-  }
-
-  const switchScenario = (sc: ScenarioOption) => {
-    setScenario(sc);
+  const selectScenario = (sc: RoleplayScenario) => {
+    setActiveScenario(sc);
+    setLevel(sc.level);
+    setMissionIdx(0);
+    setShowHint(false);
     setErrorMsg(null);
-    const greet = makeGreeting(sc);
-    setMessages([greet]);
-    if (autoSpeak) speakChinese(sc.greeting.cn);
+    setMissionMessages([{ id: `m-init-${Date.now()}`, role: 'assistant', text: sc.opening }]);
   };
 
-  const resetChat = () => {
-    setErrorMsg(null);
-    setMessages([makeGreeting(scenario)]);
+  const speakMessage = (msgId: string, fullText: string, slow = false) => {
+    if (speakingMsgId === msgId && !slow) {
+      stopSpeaking();
+      setSpeakingMsgId(null);
+      return;
+    }
+    const cnOnly = extractChineseForTTS(fullText) || fullText;
+    setSpeakingMsgId(msgId);
+    speakChinese(cnOnly, {
+      slow,
+      onEnd: () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur))
+    });
   };
 
-  // Start browser SpeechRecognition for 1 spoken turn
-  const beginSpeechRecognition = (inLiveCall: boolean) => {
+  // ================= ULTRA-FAST STREAMING CHAT (SSE) =================
+  const sendStreamingMessage = async (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed || isStreaming) return;
+
+    const userMsg: ChatMsg = { id: `u-${Date.now()}`, role: 'user', text: trimmed };
+    const aiMsgId = `ai-${Date.now()}`;
+    const placeholder: ChatMsg = { id: aiMsgId, role: 'assistant', text: '', streaming: true };
+
+    const historyToSend = [...activeMessages, userMsg].map((m) => ({ role: m.role, text: m.text }));
+    setActiveMessages((prev) => [...prev, userMsg, placeholder]);
+    setInput('');
+    setIsStreaming(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch('/api/ai-chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: historyToSend,
+          level,
+          mode: tabMode,
+          scenario: activeScenario.title,
+          missionGoal: currentMission?.title || 'Kết thúc hội thoại tự nhiên',
+          correctionMode,
+          memory: memoryText,
+          userName,
+          userKey: userKey || undefined
+        })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        if (errData.code === 'NO_API_KEY') setShowKeyBox(true);
+        setErrorMsg(errData.error || `Lỗi kết nối AI (HTTP ${res.status})`);
+        setActiveMessages((prev) => prev.filter((m) => m.id !== aiMsgId));
+        setIsStreaming(false);
+        return;
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error('Trình duyệt không hỗ trợ streaming.');
+
+      const decoder = new TextDecoder();
+      let buf = '';
+      let fullText = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split('\n\n');
+        buf = parts.pop() || '';
+
+        for (const chunk of parts) {
+          const line = chunk.trim();
+          if (!line.startsWith('data:')) continue;
+          try {
+            const ev = JSON.parse(line.slice(5).trim());
+            if (ev.error) {
+              setErrorMsg(ev.error);
+            } else if (ev.delta) {
+              fullText += ev.delta;
+              const visible = fullText.replace(/\[MISSION_DONE\]/g, '').trim();
+              setActiveMessages((prev) =>
+                prev.map((m) => (m.id === aiMsgId ? { ...m, text: visible } : m))
+              );
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      const missionCompleted = fullText.includes('[MISSION_DONE]');
+      const cleanFinal = fullText.replace(/\[MISSION_DONE\]/g, '').trim();
+
+      setActiveMessages((prev) =>
+        prev.map((m) => (m.id === aiMsgId ? { ...m, text: cleanFinal || '你好！', streaming: false } : m))
+      );
+
+      onEarnXP(5);
+
+      if (tabMode === 'mission' && missionCompleted && !allMissionsDone) {
+        const nextIdx = missionIdx + 1;
+        setMissionIdx(nextIdx);
+        setShowHint(false);
+        playSFX(nextIdx >= activeScenario.missions.length ? 'complete' : 'correct', soundEnabled);
+        if (nextIdx >= activeScenario.missions.length) {
+          onEarnXP(25, `Hoàn thành nhập vai "${activeScenario.title}" cùng Tiểu Mạn AI!`);
+        }
+      }
+
+      // Auto-read pure Chinese snippet softly in mission mode
+      if (tabMode === 'mission') {
+        const cn = extractChineseForTTS(cleanFinal);
+        if (cn) speakChinese(cn);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Lỗi kết nối mạng.');
+      setActiveMessages((prev) => prev.filter((m) => m.id !== aiMsgId));
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  // ================= HANDS-FREE LIVE VOICE CALL (FAST LOW-THINKING) =================
+  const beginMic = (inLiveCall: boolean) => {
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecInstance;
       webkitSpeechRecognition?: new () => SpeechRecInstance;
     };
     const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SR) {
-      setErrorMsg('Trình duyệt này chưa hỗ trợ Micro — bạn mở bằng Safari (iPhone) hoặc Chrome nhé!');
+      setErrorMsg('Trình duyệt này chưa hỗ trợ ghi âm giọng nói.');
       if (inLiveCall) setCallPhase('paused');
       return;
     }
@@ -235,163 +504,107 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
     try {
       stopSpeaking();
       recRef.current?.stop();
-
       const rec = new SR();
       rec.lang = micLangRef.current;
       rec.interimResults = true;
       rec.continuous = false;
 
-      let finalTranscript = '';
+      let heard = '';
       rec.onresult = (ev) => {
-        let combined = '';
-        for (let i = 0; i < ev.results.length; i++) {
-          combined += ev.results[i][0].transcript;
-        }
-        finalTranscript = combined;
-        if (inLiveCall) {
-          setLiveHeardText(combined);
-        } else {
-          setInput(combined);
-        }
+        let s = '';
+        for (let i = 0; i < ev.results.length; i++) s += ev.results[i][0].transcript;
+        heard = s;
+        if (inLiveCall) setLiveHeard(s);
+        else setInput(s);
       };
-
-      rec.onerror = (ev) => {
+      rec.onerror = () => {
         setIsListening(false);
-        if (inLiveCall && liveCallOpenRef.current) {
-          if (ev?.error === 'no-speech') {
-            setCallPhase('paused');
-          } else {
-            setCallPhase('paused');
-            setErrorMsg('Chưa nghe rõ — bấm vào quả cầu để nói lại nhé!');
-          }
-        }
+        if (inLiveCall) setCallPhase('paused');
       };
-
       rec.onend = () => {
         setIsListening(false);
-        const spoken = finalTranscript.trim();
-        if (spoken) {
-          sendMessage(spoken, inLiveCall);
-        } else if (inLiveCall && liveCallOpenRef.current) {
-          setCallPhase('paused');
+        const text = heard.trim();
+        if (!text) {
+          if (inLiveCall && liveCallOpenRef.current) setCallPhase('paused');
+          return;
         }
+        if (inLiveCall) sendLiveVoiceTurn(text);
+        else sendStreamingMessage(text);
       };
 
       recRef.current = rec;
       setIsListening(true);
       setErrorMsg(null);
       if (inLiveCall) {
-        setLiveHeardText('');
+        setLiveHeard('');
         setCallPhase('listening');
       }
       rec.start();
     } catch {
       setIsListening(false);
       if (inLiveCall) setCallPhase('paused');
-      setErrorMsg('Không bật được Micro. Hãy cho phép quyền Micro trên trình duyệt!');
     }
   };
 
-  const sendMessage = async (rawText: string, fromLiveCall = false) => {
-    const trimmed = rawText.trim();
-    if (!trimmed || isSending) return;
-
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      text: trimmed
-    };
-
-    const nextHistory = [...messagesRef.current, userMsg];
-    setMessages(nextHistory);
-    setInput('');
-    setIsSending(true);
-    setErrorMsg(null);
-    if (fromLiveCall) setCallPhase('thinking');
+  const sendLiveVoiceTurn = async (spoken: string) => {
+    setCallPhase('thinking');
+    callHistoryRef.current = [...callHistoryRef.current, { role: 'user' as const, text: spoken }].slice(-10);
 
     try {
       const res = await fetch('/api/ai-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: nextHistory.map((m) => ({ role: m.role, text: m.text })),
+          messages: callHistoryRef.current,
           level,
-          scenario: scenario.label,
+          scenario: activeScenario.title,
+          correctionMode,
+          memory: memoryText,
           userKey: userKey || undefined
         })
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'NO_API_KEY') {
-          setShowKeyBox(true);
-          if (fromLiveCall) endLiveCall();
-        } else if (fromLiveCall) {
-          setCallPhase('paused');
-        }
-        setErrorMsg(data.error || 'AI chưa trả lời được, thử lại nhé!');
-        setIsSending(false);
+        setErrorMsg(data.error || 'Lỗi AI');
+        setCallPhase('paused');
         return;
       }
 
-      const reply = data.reply;
-      const aiMsg: ChatMessage = {
-        id: `ai-${Date.now()}`,
-        role: 'assistant',
-        text: reply.cn,
-        cn: reply.cn,
-        pinyin: reply.pinyin,
-        vi: reply.vi,
-        correction: reply.correction,
-        suggestions: reply.suggestions || []
-      };
-      setMessages((prev) => [...prev, aiMsg]);
+      const r = data.reply;
+      callHistoryRef.current = [...callHistoryRef.current, { role: 'assistant' as const, text: String(r.cn || '') }].slice(-10);
+      setLiveReply(r);
       onEarnXP(5);
 
-      if (fromLiveCall && liveCallOpenRef.current) {
+      if (liveCallOpenRef.current) {
         setCallPhase('speaking');
-        speakChinese(reply.cn, {
+        speakChinese(r.cn, {
           onEnd: () => {
-            // Automatically re-open mic for continuous hands-free conversation!
             if (liveCallOpenRef.current) {
               setTimeout(() => {
-                if (liveCallOpenRef.current) {
-                  beginSpeechRecognition(true);
-                }
-              }, 350);
+                if (liveCallOpenRef.current) beginMic(true);
+              }, 260);
             }
           }
         });
-      } else {
-        playSFX('correct', soundEnabled);
-        if (autoSpeak && reply.cn) {
-          speakChinese(reply.cn);
-        }
       }
     } catch {
-      setErrorMsg('Không kết nối được tới server AI. Kiểm tra mạng rồi thử lại nhé!');
-      if (fromLiveCall) setCallPhase('paused');
-    } finally {
-      setIsSending(false);
+      setErrorMsg('Mất kết nối tới server.');
+      setCallPhase('paused');
     }
   };
 
-  // Start Full-Screen Hands-Free Voice Call (ChatGPT Voice / Gemini Live style!)
   const startLiveCall = () => {
     setLiveCallOpen(true);
     liveCallOpenRef.current = true;
     setErrorMsg(null);
-    setLiveHeardText('');
+    setLiveHeard('');
     setCallPhase('speaking');
-
-    // Unlock audio on iOS Safari via user gesture & speak opening greeting, then auto-listen!
-    const latest = [...messagesRef.current].reverse().find((m) => m.role === 'assistant');
-    const opening = latest?.cn || scenario.greeting.cn;
-    speakChinese(opening, {
+    speakChinese(liveReply.cn, {
       onEnd: () => {
         if (liveCallOpenRef.current) {
           setTimeout(() => {
-            if (liveCallOpenRef.current) beginSpeechRecognition(true);
-          }, 300);
+            if (liveCallOpenRef.current) beginMic(true);
+          }, 260);
         }
       }
     });
@@ -407,351 +620,528 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
   };
 
   const handleOrbTap = () => {
-    if (callPhase === 'listening') {
-      recRef.current?.stop();
-    } else if (callPhase === 'speaking') {
-      // Barge-in: interrupt Tiểu Mạn and start speaking immediately!
+    if (callPhase === 'listening') recRef.current?.stop();
+    else if (callPhase === 'speaking') {
       stopSpeaking();
-      beginSpeechRecognition(true);
+      beginMic(true);
     } else if (callPhase === 'paused' || callPhase === 'idle') {
-      beginSpeechRecognition(true);
+      beginMic(true);
     }
   };
 
-  const toggleChatMic = () => {
-    if (isListening) {
-      recRef.current?.stop();
-      setIsListening(false);
-    } else {
-      beginSpeechRecognition(false);
-    }
+  const renderMarkdownLite = (text: string) => {
+    // Simple bold **text** renderer for warm tutor bubbles
+    const parts = text.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((p, i) =>
+      p.startsWith('**') && p.endsWith('**') ? (
+        <strong key={i} className="font-extrabold text-slate-950 dark:text-white font-hanzi">
+          {p.slice(2, -2)}
+        </strong>
+      ) : (
+        <span key={i}>{p}</span>
+      )
+    );
   };
 
-  const savePersonalKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = keyDraft.trim();
-    localStorage.setItem(LOCAL_KEY_STORAGE, cleaned);
-    setUserKey(cleaned);
-    setKeyDraft('');
-    setShowKeyBox(false);
-    setErrorMsg(null);
-  };
-
-  const latestAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const isReady = serverConfigured === true || Boolean(userKey);
 
   return (
-    <div className="max-w-4xl mx-auto pb-24 flex flex-col gap-4">
-      {/* Top Tutor Header with Prominent Live Voice Call CTA */}
-      <div className="bg-gradient-to-r from-violet-600 to-indigo-600 text-white rounded-3xl p-5 shadow-md space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shadow-inner">
-              🤖
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl sm:text-2xl font-extrabold">Gia Sư Tiểu Mạn (小曼 AI)</h1>
+    <div className={compactDrawer ? 'flex flex-col h-full' : 'max-w-5xl mx-auto pb-24 space-y-4'}>
+      {/* Header */}
+      {!compactDrawer && (
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="relative w-12 h-12 rounded-full bg-gradient-to-br from-rose-400 to-amber-400 flex items-center justify-center text-2xl shadow-md">
+                👩🏻‍🏫
                 <span
-                  className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-                    isReady ? 'bg-emerald-400/30 text-emerald-100' : 'bg-amber-400/30 text-amber-100'
+                  className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 ${
+                    isReady ? 'bg-emerald-500' : 'bg-amber-400'
                   }`}
-                >
-                  {isReady ? '✨ Gemini 3.8 Flash Online' : '🔑 Chưa gắn Gemini Key'}
-                </span>
+                />
               </div>
-              <p className="text-xs sm:text-sm text-white/85 mt-0.5">
-                Gọi nói chuyện rảnh tay liên tục như ChatGPT Voice / Gemini Live, hoặc chat gõ chữ bên dưới!
-              </p>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-lg sm:text-xl font-extrabold">Tiểu Mạn (小曼)</h1>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                    ⚡ Siêu tốc · Streaming
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Bạn đồng hành AI — nói chuyện song ngữ Việt–Trung, nhập vai nhiệm vụ & gọi thoại trực tiếp
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={startLiveCall}
+                className="btn-duo-primary px-4 py-2.5 text-xs sm:text-sm flex items-center gap-1.5"
+              >
+                <PhoneCall className="w-4 h-4" /> Nói bằng giọng
+              </button>
+              <button
+                onClick={() => setShowMemoryModal(true)}
+                className="btn-duo-secondary px-3.5 py-2.5 text-xs flex items-center gap-1.5"
+              >
+                <Brain className="w-4 h-4 text-violet-500" /> Tiểu Mạn nhớ gì
+              </button>
+              {!serverConfigured && (
+                <button
+                  onClick={() => setShowKeyBox((v) => !v)}
+                  className="btn-duo-amber px-3 py-2.5 text-xs flex items-center gap-1"
+                >
+                  <KeyRound className="w-3.5 h-3.5" /> Key
+                </button>
+              )}
             </div>
           </div>
 
-          <button
-            onClick={startLiveCall}
-            className="btn-duo bg-emerald-400 hover:bg-emerald-300 text-emerald-950 border-b-4 border-emerald-600 px-5 py-3 text-sm flex items-center gap-2 shadow-lg w-full sm:w-auto justify-center"
-          >
-            <PhoneCall className="w-4 h-4" /> 📞 Gọi nói chuyện trực tiếp
-          </button>
-        </div>
-
-        {/* Quick controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap gap-1.5">
-            {AI_SCENARIOS.map((sc) => (
+          {/* Mode Tabs + HSK Level */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl">
               <button
-                key={sc.id}
-                onClick={() => switchScenario(sc)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                  scenario.id === sc.id ? 'bg-white text-indigo-700 shadow' : 'bg-black/20 text-white hover:bg-black/30'
+                onClick={() => setTabMode('chat')}
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                  tabMode === 'chat'
+                    ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-300 shadow-sm'
+                    : 'text-slate-500'
                 }`}
               >
-                {sc.emoji} {sc.label}
+                💬 Hỏi & Trò chuyện tự do
               </button>
-            ))}
-          </div>
+              <button
+                onClick={() => setTabMode('mission')}
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                  tabMode === 'mission'
+                    ? 'bg-white dark:bg-slate-700 text-rose-600 dark:text-rose-300 shadow-sm'
+                    : 'text-slate-500'
+                }`}
+              >
+                🎯 Nhập vai nhiệm vụ (XieHanzi)
+              </button>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-0.5 bg-black/20 p-1 rounded-xl">
+            <div className="flex items-center gap-1">
               {([1, 2, 3, 4, 5, 6] as HSKLevel[]).map((lv) => (
                 <button
                   key={lv}
                   onClick={() => setLevel(lv)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-extrabold ${
-                    level === lv ? 'bg-white text-indigo-700' : 'text-white/80 hover:text-white'
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
+                    level === lv
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                   }`}
                 >
                   HSK{lv}
                 </button>
               ))}
             </div>
-            <button
-              onClick={() => setAutoSpeak((v) => !v)}
-              className="px-2.5 py-1.5 rounded-xl bg-black/20 hover:bg-black/30 text-xs font-bold flex items-center gap-1"
-            >
-              {autoSpeak ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              onClick={() => setShowPinyin((v) => !v)}
-              className="px-2.5 py-1.5 rounded-xl bg-black/20 hover:bg-black/30 text-xs font-bold flex items-center gap-1"
-            >
-              {showPinyin ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />} Pinyin
-            </button>
-            <button
-              onClick={() => setShowVi((v) => !v)}
-              className="px-2.5 py-1.5 rounded-xl bg-black/20 hover:bg-black/30 text-xs font-bold flex items-center gap-1"
-            >
-              {showVi ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />} Dịch
-            </button>
-            {!serverConfigured && (
-              <button
-                onClick={() => setShowKeyBox((v) => !v)}
-                className="px-2.5 py-1.5 rounded-xl bg-amber-400 text-amber-950 text-xs font-extrabold flex items-center gap-1"
-              >
-                <KeyRound className="w-3.5 h-3.5" /> Key
-              </button>
-            )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Optional API Key Setup Drawer */}
+      {/* Optional Key setup drawer */}
       {(showKeyBox || (serverConfigured === false && !userKey)) && (
-        <div className="bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 rounded-3xl p-4 space-y-3 text-xs sm:text-sm">
+        <div className="bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 rounded-2xl p-3.5 space-y-2 text-xs">
           <div className="font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-amber-500" /> Kích hoạt Gia sư AI miễn phí (chỉ mất 20 giây!)
+            <Sparkles className="w-4 h-4 text-amber-500" /> Chưa thấy `GEMINI_API_KEY` trên server
           </div>
-          <p className="text-amber-900/85 dark:text-amber-200/85 leading-relaxed">
-            Lấy 1 khóa <strong>Gemini API Key miễn phí</strong> tại{' '}
-            <a
-              href="https://aistudio.google.com/apikey"
-              target="_blank"
-              rel="noreferrer"
-              className="underline font-bold text-indigo-600 dark:text-indigo-300"
-            >
-              aistudio.google.com/apikey
-            </a>{' '}
-            rồi gắn vào <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 font-bold">GEMINI_API_KEY</code> trên Render hoặc dán tạm bên dưới:
-          </p>
-          <form onSubmit={savePersonalKey} className="flex gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              localStorage.setItem(LOCAL_KEY_STORAGE, keyDraft.trim());
+              setUserKey(keyDraft.trim());
+              setKeyDraft('');
+              setShowKeyBox(false);
+            }}
+            className="flex gap-2"
+          >
             <input
               type="password"
               value={keyDraft}
               onChange={(e) => setKeyDraft(e.target.value)}
-              placeholder="Dán Gemini API Key (AIzaSy...) vào đây…"
-              className="flex-1 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-mono outline-none"
+              placeholder="Dán Gemini API Key (AIzaSy...) tạm nếu muốn test ngay…"
+              className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 text-xs font-mono outline-none"
             />
-            <button type="submit" disabled={!keyDraft.trim()} className="btn-duo-primary px-4 py-2 text-xs disabled:opacity-40">
-              Lưu Key
+            <button type="submit" className="btn-duo-primary px-3.5 py-2 text-xs">
+              Lưu
             </button>
           </form>
         </div>
       )}
 
-      {/* Chat Conversation Feed */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4 min-h-[300px] max-h-[48vh] overflow-y-auto shadow-sm">
-        <div className="flex items-center justify-between text-xs text-slate-400 pb-2 border-b border-slate-100 dark:border-slate-800">
-          <span className="font-bold">
-            {scenario.emoji} {scenario.label} · Cấp độ HSK {level}
-          </span>
-          <button onClick={resetChat} className="inline-flex items-center gap-1 hover:text-emerald-600 font-bold">
-            <RotateCcw className="w-3.5 h-3.5" /> Làm mới
-          </button>
+      {/* Scenario Selector for Mission Mode */}
+      {!compactDrawer && tabMode === 'mission' && (
+        <div className="flex flex-wrap gap-2">
+          {ROLEPLAY_SCENARIOS.map((sc) => (
+            <button
+              key={sc.id}
+              onClick={() => selectScenario(sc)}
+              className={`px-3.5 py-2 rounded-2xl border-2 text-xs font-extrabold transition ${
+                activeScenario.id === sc.id
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 text-rose-700 dark:text-rose-200'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {sc.emoji} {sc.title} · HSK{sc.level}
+            </button>
+          ))}
         </div>
+      )}
 
-        {messages.map((m) => (
-          <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
-            {m.role === 'user' ? (
-              <div className="max-w-[85%] sm:max-w-[75%] rounded-3xl rounded-tr-md bg-emerald-500 text-white px-4 py-3 font-medium text-sm sm:text-base shadow-sm">
-                <span className="font-hanzi">{m.text}</span>
-              </div>
-            ) : (
-              <div className="max-w-[92%] sm:max-w-[82%] space-y-2">
-                {m.correction && (
-                  <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200">
-                    <strong>💡 Tiểu Mạn góp ý:</strong> {m.correction}
-                  </div>
-                )}
-
-                <div className="rounded-3xl rounded-tl-md bg-slate-50 dark:bg-slate-800/80 border-2 border-slate-200 dark:border-slate-700 p-4 space-y-1.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="font-hanzi text-lg sm:text-xl font-bold leading-relaxed text-slate-900 dark:text-slate-100">
-                      {m.cn || m.text}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => speakChinese(m.cn || m.text)}
-                        className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-emerald-500 hover:scale-105 transition"
-                        title="Nghe chuẩn"
-                      >
-                        <Volume2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => speakChinese(m.cn || m.text, { slow: true })}
-                        className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs hover:scale-105 transition"
-                        title="Nghe cực chậm"
-                      >
-                        🐢
-                      </button>
-                    </div>
-                  </div>
-
-                  {showPinyin && m.pinyin && (
-                    <div className="text-xs sm:text-sm font-semibold text-indigo-600 dark:text-indigo-300">{m.pinyin}</div>
-                  )}
-                  {showVi && m.vi && <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">{m.vi}</div>}
+      {/* Main Split Grid (Chat on Left, Sticky Mission Card on Right like XieHanzi!) */}
+      <div className={compactDrawer ? 'flex-1 flex flex-col min-h-0' : 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start'}>
+        {/* Chat Panel */}
+        <div
+          className={`${
+            compactDrawer
+              ? 'flex-1 flex flex-col min-h-0'
+              : tabMode === 'mission'
+              ? 'lg:col-span-8'
+              : 'lg:col-span-12'
+          } bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 flex flex-col shadow-sm overflow-hidden`}
+        >
+          {/* Compact header if drawer */}
+          {compactDrawer && (
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-[#faf7f0] dark:bg-slate-800/60">
+              <div className="flex items-center gap-2">
+                <span className="text-xl">👩🏻‍🏫</span>
+                <div>
+                  <div className="font-extrabold text-sm leading-none">Tiểu Mạn (小曼)</div>
+                  <div className="text-[10px] text-emerald-600 font-bold mt-0.5">⚡ Gia sư AI · Hỏi gì cũng đáp</div>
                 </div>
               </div>
-            )}
-          </div>
-        ))}
-
-        {isSending && (
-          <div className="flex items-center gap-2 text-xs font-bold text-indigo-500 px-2">
-            <Bot className="w-4 h-4 animate-bounce" /> Tiểu Mạn đang trả lời…
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
-
-      {/* Quick Reply Suggestions */}
-      {latestAssistant?.suggestions && latestAssistant.suggestions.length > 0 && !isSending && (
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-bold text-slate-400 px-1">💬 Gợi ý câu trả lời (bấm loa nghe mẫu, bấm thẻ để gửi):</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {latestAssistant.suggestions.map((sg, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 hover:border-indigo-400 p-3 flex items-center justify-between gap-2 transition"
-              >
-                <button onClick={() => sendMessage(sg.cn)} className="text-left flex-1 min-w-0">
-                  <div className="font-hanzi font-bold text-sm truncate">{sg.cn}</div>
-                  {showPinyin && <div className="text-[11px] text-indigo-600 dark:text-indigo-400 truncate">{sg.pinyin}</div>}
-                  <div className="text-[11px] text-slate-500 truncate">{sg.vi}</div>
-                </button>
+              <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() => speakChinese(sg.cn, { slow: true })}
-                  className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-emerald-500 hover:bg-emerald-100 shrink-0"
-                  title="Nghe mẫu trước khi nói"
+                  onClick={startLiveCall}
+                  className="px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1"
                 >
-                  <Volume2 className="w-4 h-4" />
+                  <PhoneCall className="w-3 h-3" /> Gọi
+                </button>
+                {onExpandFull && (
+                  <button
+                    onClick={onExpandFull}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-700 text-[11px] font-bold"
+                  >
+                    Mở rộng
+                  </button>
+                )}
+                {onCloseDrawer && (
+                  <button
+                    onClick={onCloseDrawer}
+                    className="p-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-700 hover:bg-slate-300/80 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-200"
+                    title="Thu gọn Tiểu Mạn"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Chat Feed */}
+          <div
+            className={`flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 ${
+              compactDrawer ? 'min-h-0' : 'min-h-[340px] max-h-[54vh]'
+            }`}
+          >
+            {activeMessages.map((m) => {
+              const hasChinese = /[\u4e00-\u9fff]/.test(m.text);
+              const isSpeakingThis = speakingMsgId === m.id;
+              return (
+                <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+                  {m.role === 'user' ? (
+                    <div className="max-w-[84%] rounded-3xl rounded-tr-md bg-rose-600 text-white px-4 py-2.5 text-sm sm:text-[15px] font-semibold font-hanzi shadow-sm">
+                      {m.text}
+                    </div>
+                  ) : (
+                    <div className="max-w-[90%] rounded-3xl rounded-tl-md bg-[#f5f0e6] dark:bg-slate-800/90 border border-[#e7dfd0] dark:border-slate-700 px-4 py-3 space-y-2">
+                      <div className="text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800 dark:text-slate-100">
+                        {m.text ? renderMarkdownLite(m.text) : (
+                          <span className="inline-flex items-center gap-1 text-slate-400">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:120ms]" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:240ms]" />
+                          </span>
+                        )}
+                      </div>
+
+                      {!m.streaming && hasChinese && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            onClick={() => speakMessage(m.id, m.text, false)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-600"
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                            {isSpeakingThis ? 'Dừng đọc' : 'Nghe'}
+                          </button>
+                          <button
+                            onClick={() => speakMessage(m.id, m.text, true)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-emerald-600"
+                            title="Nghe chậm riêng phần tiếng Trung"
+                          >
+                            🐢 Chậm
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* Ruby-Pinyin Word Chips (Mission mode) OR Dynamic Prompt Chips (Free Chat mode) */}
+          <div className="px-4 pt-2 pb-1 border-t border-slate-100 dark:border-slate-800 bg-[#fdfbf7] dark:bg-slate-900">
+            {tabMode === 'mission' && currentMission ? (
+              <div className="flex flex-wrap gap-2 mb-2">
+                {currentMission.chips.map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setInput((prev) => (prev ? `${prev}${chip.hanzi}` : chip.hanzi));
+                      speakChinese(chip.hanzi);
+                    }}
+                    className="px-3 py-1.5 rounded-2xl bg-[#f3ede1] dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 border border-[#e3dac8] dark:border-slate-700 transition flex flex-col items-center leading-tight"
+                  >
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">{chip.pinyin}</span>
+                    <span className="font-hanzi text-base font-bold text-slate-900 dark:text-slate-100">{chip.hanzi}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              !compactDrawer && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {FREE_QUICK_CHIPS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      disabled={isStreaming}
+                      onClick={() => sendStreamingMessage(q)}
+                      className="px-3 py-1.5 rounded-full bg-[#f3ede1] dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              )
+            )}
+
+            {errorMsg && (
+              <div className="mb-2 text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 rounded-xl">
+                ⚠️ {errorMsg}
+              </div>
+            )}
+
+            {/* Composer */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendStreamingMessage(input);
+              }}
+              className="flex items-center gap-2 pb-3"
+            >
+              <button
+                type="button"
+                onClick={() => setMicLang((l) => (l === 'zh-CN' ? 'vi-VN' : 'zh-CN'))}
+                className="px-2 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-extrabold shrink-0"
+                title="Đổi ngôn ngữ Micro (Tiếng Trung / Tiếng Việt)"
+              >
+                {micLang === 'zh-CN' ? '🇨🇳' : '🇻🇳'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (isListening ? recRef.current?.stop() : beginMic(false))}
+                className={`p-2.5 rounded-xl border-b-2 transition shrink-0 ${
+                  isListening
+                    ? 'bg-rose-500 border-rose-700 text-white animate-pulse'
+                    : 'bg-slate-100 dark:bg-slate-800 hover:bg-rose-100 text-rose-600'
+                }`}
+                title="Bấm mic để nói"
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={
+                  isListening
+                    ? micLang === 'zh-CN'
+                      ? 'Đang nghe tiếng Trung…'
+                      : 'Đang nghe tiếng Việt…'
+                    : 'Nhắn cho Tiểu Mạn (Việt hoặc Trung đều được)…'
+                }
+                className="flex-1 px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm outline-none focus:border-emerald-500 font-hanzi"
+              />
+
+              <button
+                type="submit"
+                disabled={!input.trim() || isStreaming}
+                className="btn-duo-primary px-4 py-2.5 text-sm shrink-0 disabled:opacity-40"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+
+        {/* Right Sticky Mission Card (Mission Mode — XieHanzi style!) */}
+        {!compactDrawer && tabMode === 'mission' && (
+          <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Target className="w-5 h-5 text-rose-500" />
+                <div>
+                  <div className="text-xs font-bold text-slate-400">
+                    Nhiệm vụ {Math.min(missionIdx, activeScenario.missions.length)}/{activeScenario.missions.length}
+                  </div>
+                  <div className="font-extrabold text-sm">
+                    {allMissionsDone ? 'Hoàn thành xuất sắc! 🎉' : currentMission.title}
+                  </div>
+                </div>
+              </div>
+
+              {!allMissionsDone && (
+                <button
+                  onClick={() => setShowHint((v) => !v)}
+                  className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-extrabold flex items-center gap-1"
+                >
+                  <Lightbulb className="w-3.5 h-3.5" /> Gợi ý
+                </button>
+              )}
+            </div>
+
+            {showHint && currentMission && (
+              <div className="rounded-2xl bg-[#f5f0e6] dark:bg-slate-800 p-3 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 animate-pop">
+                <span className="font-hanzi">{currentMission.hint}</span>
+                <button
+                  onClick={() => speakChinese(extractChineseForTTS(currentMission.hint), { slow: true })}
+                  className="p-1.5 rounded-lg bg-white dark:bg-slate-700 text-emerald-500 shrink-0"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
                 </button>
               </div>
-            ))}
+            )}
+
+            {/* Full mission checklist */}
+            <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {activeScenario.missions.map((ms, idx) => {
+                const done = idx < missionIdx;
+                const active = idx === missionIdx;
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-center gap-2.5 text-xs p-2.5 rounded-xl ${
+                      done
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold'
+                        : active
+                        ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-200 font-extrabold border border-rose-200 dark:border-rose-900'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    <CheckCircle2 className={`w-4 h-4 shrink-0 ${done ? 'text-emerald-500' : 'opacity-40'}`} />
+                    <span>
+                      {idx + 1}. {ms.title}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={() => selectScenario(activeScenario)}
+              className="btn-duo-secondary w-full py-2.5 text-xs flex items-center justify-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Chơi lại tình huống này
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Memory & Correction Strictness Modal ("Tiểu Mạn nhớ gì") */}
+      {showMemoryModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 max-w-md w-full p-6 space-y-5 shadow-2xl animate-pop">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold flex items-center gap-2">
+                <Brain className="w-5 h-5 text-violet-500" /> Tiểu Mạn nhớ gì về bạn
+              </h3>
+              <button onClick={() => setShowMemoryModal(false)} className="p-1 text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-500 block mb-1.5">Cách Tiểu Mạn sửa lỗi cho bạn</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'gentle' as const, label: '🌸 Nhẹ nhàng' },
+                    { id: 'moderate' as const, label: '⚖️ Vừa phải' },
+                    { id: 'strict' as const, label: '🎯 Nghiêm khắc' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => {
+                        setCorrectionMode(opt.id);
+                        localStorage.setItem(CORRECTION_STORAGE, opt.id);
+                      }}
+                      className={`py-2.5 rounded-xl text-xs font-bold border-2 ${
+                        correctionMode === opt.id
+                          ? 'bg-emerald-500 text-white border-emerald-600'
+                          : 'bg-slate-50 dark:bg-slate-800 border-transparent'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-500 block mb-1.5">
+                  Ghi chú về bạn (mục tiêu, sở thích, ngành nghề…)
+                </label>
+                <textarea
+                  rows={3}
+                  value={memoryText}
+                  onChange={(e) => {
+                    setMemoryText(e.target.value);
+                    localStorage.setItem(MEMORY_STORAGE, e.target.value);
+                  }}
+                  placeholder="VD: Mình đang học cùng 2 người bạn để đi du lịch Thượng Hải và thi HSK 3, thích uống trà sữa và xem phim cổ trang…"
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none"
+                />
+              </div>
+            </div>
+
+            <button onClick={() => setShowMemoryModal(false)} className="btn-duo-primary w-full py-3">
+              Lưu & Đóng
+            </button>
           </div>
         </div>
       )}
 
-      {errorMsg && !liveCallOpen && (
-        <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-300">
-          ⚠️ {errorMsg}
-        </div>
-      )}
-
-      {/* Voice + Text Composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          sendMessage(input);
-        }}
-        className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-2.5 flex items-center gap-2 shadow-sm"
-      >
-        {micSupported && (
-          <>
-            <button
-              type="button"
-              onClick={() => setMicLang((l) => (l === 'zh-CN' ? 'vi-VN' : 'zh-CN'))}
-              className="px-2.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-xs font-extrabold shrink-0"
-              title="Đổi ngôn ngữ Micro (Tiếng Trung / Tiếng Việt)"
-            >
-              {micLang === 'zh-CN' ? '🇨🇳' : '🇻🇳'}
-            </button>
-            <button
-              type="button"
-              onClick={toggleChatMic}
-              className={`p-3 rounded-2xl border-b-4 transition shrink-0 ${
-                isListening
-                  ? 'bg-rose-500 border-rose-700 text-white animate-pulse'
-                  : 'bg-indigo-500 hover:bg-indigo-400 border-indigo-700 text-white'
-              }`}
-              title={isListening ? 'Dừng ghi âm' : 'Bấm để nói'}
-            >
-              {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-            </button>
-          </>
-        )}
-
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={
-            isListening
-              ? micLang === 'zh-CN'
-                ? 'Đang nghe tiếng Trung…'
-                : 'Đang nghe tiếng Việt…'
-              : 'Nhắn tiếng Trung, Pinyin hoặc hỏi tiếng Việt…'
-          }
-          className="flex-1 bg-transparent px-2 py-2 text-sm sm:text-base outline-none font-hanzi"
-        />
-
-        <button
-          type="submit"
-          disabled={!input.trim() || isSending}
-          className="btn-duo-primary px-4 py-3 flex items-center gap-1.5 text-sm shrink-0 disabled:opacity-40"
-        >
-          <Send className="w-4 h-4" />
-        </button>
-      </form>
-
-      {/* ================== FULL-SCREEN HANDS-FREE LIVE VOICE CALL OVERLAY ================== */}
+      {/* Full-Screen Hands-Free Live Voice Call Overlay */}
       {liveCallOpen && (
         <div className="fixed inset-0 z-50 bg-gradient-to-b from-[#0b1021] via-[#111833] to-[#0a0f1c] text-white flex flex-col justify-between p-6">
-          {/* Top Call Bar */}
           <div className="flex items-center justify-between max-w-xl w-full mx-auto pt-2">
             <div>
               <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                Live Voice · HSK {level}
+                Live Voice · Gemini 3.8 Fast · HSK {level}
               </div>
-              <div className="text-lg font-extrabold mt-0.5">
-                {scenario.emoji} Tiểu Mạn AI · {scenario.label}
-              </div>
+              <div className="text-lg font-extrabold mt-0.5">👩🏻‍🏫 Tiểu Mạn AI · {activeScenario.title}</div>
             </div>
-            <button
-              onClick={() => setShowVi((v) => !v)}
-              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold"
-            >
-              {showVi ? 'Ẩn dịch Việt' : 'Hiện dịch Việt'}
-            </button>
           </div>
 
-          {/* Center Animated Voice Orb + Live Subtitles */}
           <div className="flex-1 flex flex-col items-center justify-center max-w-xl w-full mx-auto gap-7 text-center">
-            <button
-              onClick={handleOrbTap}
-              className="relative flex items-center justify-center focus:outline-none group"
-              title="Bấm để nói hoặc ngắt lời"
-            >
-              {/* Outer Pulse Rings */}
+            <button onClick={handleOrbTap} className="relative flex items-center justify-center focus:outline-none">
               <div
                 className={`absolute w-52 h-52 rounded-full blur-2xl transition-all duration-500 ${
                   callPhase === 'listening'
@@ -759,11 +1149,10 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
                     : callPhase === 'speaking'
                     ? 'bg-indigo-500/50 scale-115 animate-pulse'
                     : callPhase === 'thinking'
-                    ? 'bg-amber-400/35 scale-100 animate-spin'
-                    : 'bg-slate-500/20 scale-95'
+                    ? 'bg-amber-400/35 animate-spin'
+                    : 'bg-slate-500/20'
                 }`}
               />
-              {/* Main Glowing Orb */}
               <div
                 className={`relative w-40 h-40 rounded-full flex flex-col items-center justify-center shadow-2xl border-2 border-white/25 transition-all duration-300 ${
                   callPhase === 'listening'
@@ -776,49 +1165,34 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
                 }`}
               >
                 <span className="text-5xl">
-                  {callPhase === 'listening'
-                    ? '🎙️'
-                    : callPhase === 'speaking'
-                    ? '🗣️'
-                    : callPhase === 'thinking'
-                    ? '✨'
-                    : '👆'}
+                  {callPhase === 'listening' ? '🎙️' : callPhase === 'speaking' ? '🗣️' : callPhase === 'thinking' ? '⚡' : '👆'}
                 </span>
                 <span className="text-[11px] font-extrabold uppercase tracking-wider mt-2 text-white/95">
                   {callPhase === 'listening' && (micLang === 'zh-CN' ? 'Đang nghe tiếng Trung' : 'Đang nghe tiếng Việt')}
                   {callPhase === 'speaking' && 'Tiểu Mạn đang nói'}
-                  {callPhase === 'thinking' && 'Đang suy nghĩ…'}
+                  {callPhase === 'thinking' && 'Đang đáp…'}
                   {(callPhase === 'paused' || callPhase === 'idle') && 'Chạm để nói tiếp'}
                 </span>
               </div>
             </button>
 
-            {/* Live Subtitle Card */}
             <div className="w-full space-y-3 min-h-[140px]">
-              {callPhase === 'listening' && liveHeardText && (
+              {callPhase === 'listening' && liveHeard && (
                 <div className="inline-block px-4 py-2 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-hanzi text-lg font-bold">
-                  “{liveHeardText}”
+                  “{liveHeard}”
                 </div>
               )}
 
-              {latestAssistant && (
-                <div className="rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 p-5 space-y-1.5">
-                  <div className="font-hanzi text-2xl sm:text-3xl font-extrabold leading-snug">
-                    {latestAssistant.cn || latestAssistant.text}
+              <div className="rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 p-5 space-y-1.5">
+                <div className="font-hanzi text-2xl sm:text-3xl font-extrabold leading-snug">{liveReply.cn}</div>
+                <div className="text-sm font-semibold text-cyan-300">{liveReply.pinyin}</div>
+                <div className="text-sm text-white/75">{liveReply.vi}</div>
+                {liveReply.correction && (
+                  <div className="pt-2 mt-2 border-t border-white/10 text-xs text-amber-300 font-semibold">
+                    💡 {liveReply.correction}
                   </div>
-                  {showPinyin && latestAssistant.pinyin && (
-                    <div className="text-sm font-semibold text-cyan-300">{latestAssistant.pinyin}</div>
-                  )}
-                  {showVi && latestAssistant.vi && (
-                    <div className="text-sm text-white/75">{latestAssistant.vi}</div>
-                  )}
-                  {latestAssistant.correction && (
-                    <div className="pt-2 mt-2 border-t border-white/10 text-xs text-amber-300 font-semibold">
-                      💡 {latestAssistant.correction}
-                    </div>
-                  )}
-                </div>
-              )}
+                )}
+              </div>
 
               {errorMsg && (
                 <div className="text-xs font-bold text-rose-300 bg-rose-500/20 px-3 py-2 rounded-xl inline-block">
@@ -828,7 +1202,6 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
             </div>
           </div>
 
-          {/* Bottom Call Controls */}
           <div className="max-w-md w-full mx-auto pb-4 flex items-center justify-around gap-3">
             <button
               onClick={() => setMicLang((l) => (l === 'zh-CN' ? 'vi-VN' : 'zh-CN'))}
@@ -840,16 +1213,14 @@ export const AITutorView: React.FC<Props> = ({ soundEnabled, onEarnXP }) => {
 
             <button
               onClick={() => {
-                if (latestAssistant?.cn) {
-                  recRef.current?.stop();
-                  setCallPhase('speaking');
-                  speakChinese(latestAssistant.cn, {
-                    slow: true,
-                    onEnd: () => {
-                      if (liveCallOpenRef.current) setCallPhase('paused');
-                    }
-                  });
-                }
+                recRef.current?.stop();
+                setCallPhase('speaking');
+                speakChinese(liveReply.cn, {
+                  slow: true,
+                  onEnd: () => {
+                    if (liveCallOpenRef.current) setCallPhase('paused');
+                  }
+                });
               }}
               className="flex flex-col items-center gap-1 px-3 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-bold min-w-[74px]"
             >

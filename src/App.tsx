@@ -25,6 +25,7 @@ import { StrokeWriterView } from './components/StrokeWriterView';
 import { ToneLabView } from './components/ToneLabView';
 import { DialogueView } from './components/DialogueView';
 import { AITutorView } from './components/AITutorView';
+import { FloatingTutorBubble } from './components/FloatingTutorBubble';
 import { DuoArenaView } from './components/DuoArenaView';
 
 export default function App() {
@@ -248,7 +249,7 @@ export default function App() {
           )}
 
           {activeTab === 'ai' && (
-            <AITutorView soundEnabled={profile.soundEnabled} onEarnXP={earnXP} />
+            <AITutorView userName={profile.name} soundEnabled={profile.soundEnabled} onEarnXP={earnXP} />
           )}
 
           {activeTab === 'duo' && (
@@ -280,6 +281,16 @@ export default function App() {
           );
         })}
       </nav>
+
+      {/* Persistent Floating AI Companion Bubble (XieHanzi Mai style) on all non-AI tabs */}
+      {activeTab !== 'ai' && !activeLesson && (
+        <FloatingTutorBubble
+          userName={profile.name}
+          soundEnabled={profile.soundEnabled}
+          onEarnXP={earnXP}
+          onOpenFullTab={() => setActiveTab('ai')}
+        />
+      )}
 
       {/* Active Duolingo Lesson Player Modal */}
       {activeLesson && (
