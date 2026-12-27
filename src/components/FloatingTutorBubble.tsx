@@ -74,9 +74,9 @@ export const FloatingTutorBubble: React.FC<Props> = ({
           className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 group flex items-center gap-2 bg-white dark:bg-[#131d1d] border-2 border-[#0f766e] rounded-full pl-1.5 pr-3.5 py-1.5 shadow-xl shadow-teal-900/15 hover:scale-105 active:scale-95 transition"
           title="Mở Gia sư Tiểu Mạn AI (Song ngữ Việt–Trung · Giọng thật Google HD)"
         >
-          <span className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#0f766e] to-emerald-500 flex items-center justify-center text-xl shadow-inner">
-            👩🏻‍🏫
-            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 border-2 border-white dark:border-[#131d1d]" />
+          <span className="relative w-10 h-10 rounded-full overflow-hidden border-2 border-[#0f766e]/30 shadow-inner shrink-0 bg-white">
+            <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
+            <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-[#131d1d]" />
           </span>
           <div className="text-left leading-tight">
             <div className="text-xs font-extrabold text-[#132220] dark:text-white">Tiểu Mạn AI</div>

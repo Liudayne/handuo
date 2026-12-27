@@ -118,8 +118,8 @@ export const AuthModal: React.FC<Props> = ({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-[#0f766e] to-emerald-600 text-white font-hanzi text-xl font-black flex items-center justify-center">
-              汉
+            <div className="w-10 h-10 rounded-2xl overflow-hidden border-2 border-[#0f766e] shrink-0 bg-white shadow-sm">
+              <img src="/mascot-192.png" alt="HànDuo" className="w-full h-full object-cover object-top" />
             </div>
             <div>
               <h3 className="text-base font-black leading-tight">

@@ -116,8 +116,8 @@ export default function App() {
             onClick={() => setActiveTab('path')}
             className="flex items-center gap-2.5 shrink-0 group"
           >
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-[#0f766e] to-[#059669] text-white font-hanzi text-xl font-black flex items-center justify-center shadow-md shadow-teal-900/15 group-hover:rotate-[-4deg] transition">
-              汉
+            <div className="w-10 h-10 rounded-2xl overflow-hidden border-2 border-[#0f766e] shadow-md shadow-teal-900/15 group-hover:rotate-[-4deg] transition shrink-0 bg-white">
+              <img src="/mascot-192.png" alt="HànDuo Mascot" className="w-full h-full object-cover object-top" />
             </div>
             <div className="text-left leading-none">
               <div className="text-lg font-black tracking-tight text-[#132220] dark:text-white flex items-center gap-1.5">

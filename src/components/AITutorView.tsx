@@ -819,10 +819,10 @@ export const AITutorView: React.FC<Props> = ({
         <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="relative w-12 h-12 rounded-full bg-gradient-to-br from-rose-400 to-amber-400 flex items-center justify-center text-2xl shadow-md">
-                👩🏻‍🏫
+              <div className="relative w-12 h-12 rounded-full overflow-hidden border-2 border-[#0f766e] shadow-md shrink-0 bg-white">
+                <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
                 <span
-                  className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 ${
+                  className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 ${
                     isReady ? 'bg-emerald-500' : 'bg-amber-400'
                   }`}
                 />
@@ -989,18 +989,20 @@ export const AITutorView: React.FC<Props> = ({
         >
           {/* Compact header if drawer */}
           {compactDrawer && (
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-[#faf7f0] dark:bg-slate-800/60">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">👩🏻‍🏫</span>
+            <div className="px-4 py-3 border-b border-[#dce8e4] dark:border-slate-800 flex items-center justify-between bg-[#eef7f5] dark:bg-slate-800/60">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-[#0f766e] shrink-0 bg-white">
+                  <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
+                </div>
                 <div>
                   <div className="font-extrabold text-sm leading-none">Tiểu Mạn (小曼)</div>
-                  <div className="text-[10px] text-emerald-600 font-bold mt-0.5">⚡ Gia sư AI · Hỏi gì cũng đáp</div>
+                  <div className="text-[10px] text-[#0f766e] dark:text-teal-300 font-bold mt-0.5">⚡ Gia sư AI · Hỏi gì cũng đáp</div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={startLiveCall}
-                  className="px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-xl bg-[#0f766e] text-white text-[11px] font-extrabold flex items-center gap-1"
                 >
                   <PhoneCall className="w-3 h-3" /> Gọi
                 </button>
@@ -1342,12 +1344,17 @@ export const AITutorView: React.FC<Props> = ({
         createPortal(
           <div className="fixed inset-0 z-[70] bg-gradient-to-b from-[#0b1021] via-[#111833] to-[#0a0f1c] text-white flex flex-col justify-between p-6">
           <div className="flex items-center justify-between max-w-xl w-full mx-auto pt-2">
-            <div>
-              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                Live Voice · Gemini HD (Aoede) · HSK {level}
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl overflow-hidden border-2 border-emerald-400/80 shadow-lg shrink-0 bg-white">
+                <img src="/mascot-192.png" alt="Tiểu Mạn AI" className="w-full h-full object-cover object-top" />
               </div>
-              <div className="text-lg font-extrabold mt-0.5">👩🏻‍🏫 Tiểu Mạn AI · {activeScenario.title}</div>
+              <div>
+                <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                  Live Voice · Gemini HD (Aoede) · HSK {level}
+                </div>
+                <div className="text-lg font-extrabold mt-0.5">Tiểu Mạn AI · {activeScenario.title}</div>
+              </div>
             </div>
           </div>
 
